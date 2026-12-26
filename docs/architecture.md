@@ -55,3 +55,12 @@ Release build on an Apple M5, macOS 26.6.2, 2026-12-26, demo account with the fu
 | Knowledge sync | 34.8 s |
 
 Startup time was not measured, only that the window was open within 8 s. Windows and Linux were not measured.
+
+## Pictures
+
+A plugin maps `kind/name` to an address through `KnowledgeProvider::picture_url`. `Service::picture` downloads each
+file once (PNG, same host, one at a time) to the data folder, and the window reads it through the read-only
+`picture://` scheme. A missing picture falls back to text. Game art is third-party content: it is never committed.
+
+`components/` and `shell/` know nothing about a game. Each game module passes an `Art` object that draws the entities of
+a recommendation.

@@ -20,7 +20,7 @@ A browser extension reads a **copy** of the responses the game page requested fo
 - It never issues a request to the game. This is a correctness requirement too: the account's focus and
   "active screen" are session state, and `/api/idle/claim` is a mutating POST.
 - It never changes a request or a response, and never clicks.
-- It only looks at four endpoints and forwards an **allowlist** of fields. E-mail, admin flags, chat, friends,
+- It only looks at seven endpoints and forwards an **allowlist** of fields. E-mail, admin flags, chat, friends,
   payments and other players are dropped inside the page, before leaving it.
 - `replay.state` is **deliberately discarded at the source**. It carries the simulator state including `rng`
   and boss pity counters; using it would allow predicting random outcomes, which is cheating, not advising.
@@ -66,8 +66,10 @@ Frequencies: **2 s** = every claim while the tab is active; **load** = page load
 | Inventory | refine level in bag items | `inventory[].refine` | pending_verification | | | seen in `worn[]`; absent on +0 bag items |
 | Inventory | lock flag | `inventory[].locked` | pending_verification | | | no locked item in the sample; name assumed |
 | Inventory | potions | `inventory[] slot=consumable` | verified_live | 107 | load / 2 s | |
-| Inventory | bank chest | — | pending_verification | | | response not observed (bank never opened) |
-| Inventory | materials (essence, coins, embers) | — | manual | | | not in `/api/me`; typed in the app |
+| Inventory | bank chest | `/api/bank` | verified_live (empty) | `items: []` | bag opened | requested by the game itself when the bag opens |
+| Inventory | materials (essence, coins, embers) | `/api/bank materials.items` | pending_verification | `{}` | bag opened | only an empty map observed; numbers and `{count}` are accepted, anything else stays unknown |
+| Inventory | items of other champions | `/api/inventory/champion/{id}` | verified_live | `{championId, level, inventory[]}` | bag opened | |
+| Talents | tree of other champions | `/api/trees/{id}/pve` | verified_live | `{tree: {ranks, spent, budget, feats}}` | bag opened | |
 | Ornn | rules, chances, costs, pity | wiki | derived | | knowledge sync | shown in game before each attempt |
 | Hunt | session time, XP, gold, kills | `claim.idle` | verified_live | 188 s, 12928 XP, 50 kills | 2 s | focused champion |
 | Hunt | XP of other champions | `team[].xp/level` | derived | | 2 s | difference over time |

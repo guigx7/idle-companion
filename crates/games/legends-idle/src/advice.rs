@@ -152,7 +152,11 @@ impl Advice<'_> {
                     .last_zone
                     .as_deref()
                     .map_or("a melhor zona aberta", |z| self.catalog.zone_name(z));
-                rec.steps = vec![Step::new(format!("No jogo, mande {name} para {zone}."))];
+                let mut step = Step::new(format!("No jogo, mande {name} para {zone}."));
+                if let Some(id) = &member.last_zone {
+                    step = step.entity(format!("zone/{id}"));
+                }
+                rec.steps = vec![step];
                 rec.effects = vec![Effect {
                     metric: "Caçando".into(),
                     before: Some(0.0),

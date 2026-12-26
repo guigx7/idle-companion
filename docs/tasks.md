@@ -20,10 +20,20 @@ Legend: `[x]` done and verified · `[~]` partial · `[ ]` pending
 
 ### Needs the player's account
 - [x] Load the extension and confirm the whole pipeline with real data (2026-12-26, Chrome, 2 active champions: every observed section complete, no warnings)
-- [ ] Bank chest response, `locked` flag, refine level of bag items, `trips`, reasons in `ended`
+- [x] Bank, materials, other champions' items and trees read when the bag opens (shapes verified on 2026-12-26)
+- [ ] Extension 0.2.0 in the player's Chrome (needs one manual reload in `chrome://extensions`)
+- [ ] Non-empty `materials.items` and bank `items`, `locked` flag, refine level of bag items, `trips`, reasons in `ended`
 
 ### Needs other machines
 - [ ] Windows and Linux builds (code paths exist, never run)
+
+## Redesign (2026-12-26)
+- [x] Visual system after Vercel's guide: Geist, ink on paper, light/dark/system
+- [x] Identity: hourglass mark, app icon, extension icons and popup
+- [x] Game art (items, champions, skills, zones, stats) cached on the player's machine, never in the repo
+- [x] Every screen rebuilt; no typing required except optional preferences
+- [x] Command palette (Cmd/Ctrl K) over screens and knowledge
+- [x] Checked with real and demo data, light and dark, down to 960 px
 
 ## P1
 - [x] Local search over knowledge (FTS5)

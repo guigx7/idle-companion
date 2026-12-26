@@ -107,9 +107,9 @@ function Zones({ plan, metric }: { plan: HuntPlan; metric: Metric }) {
                   <><span className="text-soft">{compact(range[0])} a {compact(range[1])}</span> <span className="text-[13px] text-mute">{unit}</span><span className="relative mt-1.5 block h-2 rounded-sm bg-accent/20" style={{ width: share(range[1]) }}><span className="absolute inset-y-0 right-0 min-w-1.5 rounded-sm border border-accent bg-accent/30" style={{ left: `${(range[0] / Math.max(1, range[1])) * 100}%` }} /></span></>
                 ) : <span className="text-[13px] text-mute">{locked ? "" : "Sem sessão para comparar"}</span>}
               </div>
-              <dl className="space-y-0.5 text-[13px] [&_dd]:text-soft [&_div]:flex [&_div]:justify-between [&_div]:gap-3 [&_dt]:text-mute">
+              <dl className="space-y-0.5 text-[13px] [&_dd]:shrink-0 [&_dd]:text-soft [&_div]:flex [&_div]:justify-between [&_div]:gap-3 [&_dt]:text-mute">
                 <div><dt>{byGold ? "Ouro" : "XP"} por abate</dt><dd>{dec(byGold ? z.goldPerKill : z.xpPerKill)}</dd></div>
-                {z.relativeDanger !== null && !z.current && <div><dt>Força dos monstros</dt><dd>{dec(z.relativeDanger)}×</dd></div>}
+                {z.relativeDanger !== null && !z.current && <div><dt>Força do monstro</dt><dd>{dec(z.relativeDanger)}×</dd></div>}
                 {z.killsPerItem && <div><dt>Abates por item</dt><dd>{int(z.killsPerItem[0])} a {int(z.killsPerItem[1])}</dd></div>}
               </dl>
             </li>

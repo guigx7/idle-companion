@@ -26,8 +26,9 @@ pnpm bundle    # gera o app instalável em target/release/bundle
 2. Em **Conexão**, clique em **Instalar ponte**.
 3. Clique em **Abrir pasta da extensão**. Em `chrome://extensions`, ligue o **Modo do desenvolvedor**, clique em **Carregar sem compactação** e escolha essa pasta.
 4. Abra ou recarregue o jogo. Os dados chegam em segundos.
+5. Abra a mochila uma vez (tecla **I**). O jogo pede baú, materiais, itens e talentos de todo o time, e o app lê junto.
 
-O jogo só envia a ficha e a árvore do campeão **em foco**. Para ler as de outro campeão, mude o foco e recarregue. As essências do Ornn não são enviadas à página: digite na tela **Ornn**.
+Nada precisa ser digitado. A ficha de atributos completa só existe para o campeão **em foco**; a dos outros é calculada pela wiki e aparece assim até você passar por eles no jogo.
 
 Funciona em Chrome, Edge, Brave e Chromium (116+). Sem conexão, use **Importar arquivo** ou **Ver demonstração**.
 
@@ -35,9 +36,11 @@ Funciona em Chrome, Edge, Brave e Chromium (116+). Sem conexão, use **Importar 
 
 | Permissão | Para quê |
 |---|---|
-| Página `legendsidle.lol/jogar` | Ler uma cópia de quatro respostas que o próprio jogo pede (`/api/me`, `/api/champions`, `/api/missions`, `/api/idle/claim`) |
+| Página `legendsidle.lol/jogar` | Ler uma cópia das respostas que o próprio jogo pede (`/api/me`, `/api/champions`, `/api/missions`, `/api/idle/claim` e, com a mochila aberta, `/api/bank`, `/api/inventory/champion/…` e `/api/trees/…/pve`) |
 | `nativeMessaging` | Entregar os dados ao app, sem abrir porta de rede |
 | `storage` | Lembrar se você pausou a leitura |
+
+As imagens de itens, campeões e zonas vêm da wiki pública, sob demanda, e ficam só no seu computador. Este repositório não contém arte do jogo.
 
 Uma lista de campos permitidos é aplicada dentro da página. E-mail, chat, amigos e o estado do simulador do jogo são descartados ali, e o id da conta vira um código irreversível. Para remover tudo: **Conexão > Remover**, exclua a extensão e, em **Configurações**, exclua o perfil.
 
@@ -55,7 +58,7 @@ Uma lista de campos permitidos é aplicada dentro da página. E-mail, chat, amig
 
 - Dano, resistência e ganhos são estimativas. Passivas e ativas de itens não são calculadas e aparecem como "fora da conta".
 - A ordem de talentos é uma heurística, não um ótimo comprovado.
-- O baú do banco ainda não é lido. Itens lá dentro não entram nas sugestões.
+- Baú, materiais e talentos dos campeões fora de foco só atualizam quando você abre a mochila.
 - XP e ouro por hora são medidos só para o campeão em foco, com a aba aberta.
 - Se o jogo mudar o formato das respostas, a parte afetada para de atualizar e aparece em **Conexão**.
 

@@ -54,7 +54,7 @@ function Steps({ rec, art, limit = Infinity }: { rec: Recommendation; art: Art; 
           const picture = art.step(step, rec);
           return (
             <li key={i} className="flex items-center gap-3.5">
-              {picture ?? <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full border border-line text-[12px] text-mute">{i + 1}</span>}
+              {picture ?? (rec.steps.length > 1 && <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full border border-line text-[12px] text-mute">{i + 1}</span>)}
               <span>
                 {step.instruction}
                 {step.prerequisites.map((p) => <span key={p} className="block text-[13px] text-warn">Antes: {p}</span>)}

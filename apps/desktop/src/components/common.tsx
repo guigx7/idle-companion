@@ -95,7 +95,7 @@ export function Fact({ label, children, title, icon }: { label: string; children
 export function Stats({ items }: { items: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode; title?: string }[] }) {
   return (
     <Card className="overflow-hidden">
-      <dl className="-mr-px -mb-px grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
+      <dl className="-mr-px -mb-px grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
         {items.map((s) => (
           <div key={s.label} title={s.title} className="border-r border-b border-line px-5 py-4">
             <dt className="flex h-6 items-center gap-2 text-[13px] text-mute">{s.icon}{s.label}</dt>
