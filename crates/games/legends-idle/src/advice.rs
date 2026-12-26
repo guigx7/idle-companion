@@ -343,10 +343,16 @@ impl Advice<'_> {
                 ),
                 &[&section],
             );
-            rec.reason = format!(
-                "Segue o caminho {}. A ordem respeita fileiras, posturas e façanhas; é uma heurística, não um ótimo comprovado.",
-                plan.path
-            );
+            let detour = now
+                .iter()
+                .find_map(|s| s.path.as_ref().filter(|p| **p != plan.path));
+            rec.reason = match detour {
+                None => format!("Avança no caminho {}, o principal de {name}.", plan.path),
+                Some(other) => format!(
+                    "Um ponto em {other} rende mais agora. O caminho principal continua sendo {}.",
+                    plan.path
+                ),
+            };
             rec.steps = now
                 .iter()
                 .map(|s| {
@@ -373,6 +379,8 @@ impl Advice<'_> {
                     Evidence::Unknown
                 },
             }];
+            rec.risks
+                .push("A ordem é uma heurística, não um ótimo comprovado.".into());
             if now.iter().any(|s| s.gain.is_none()) {
                 rec.risks
                     .push("Parte dos efeitos é condicional e não entra na conta.".into());

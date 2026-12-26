@@ -132,7 +132,7 @@ function Talents({ plan, tree }: { plan: TalentPlan; tree: Tree | null }) {
                 <SkillIcon championId={plan.championId} node={node(s.nodeId)} />
                 <div className="min-w-0 flex-1">
                   <p><span className="font-medium">{s.name}</span> <span className="text-mute">nível {s.fromRank} → {s.toRank}{s.path && s.path !== plan.path && `, em ${s.path}`}</span></p>
-                  <p className="text-[13px] text-soft">{s.effects.join(" ")}</p>
+                  <p className="text-[13px] text-soft"><span className="text-mute">Completo:</span> {s.effects.join(" ")}</p>
                 </div>
                 {s.gain !== null && <span className="shrink-0 font-medium text-good">{change(s.gain)}</span>}
                 <span className="w-20 shrink-0 text-right text-[13px] text-mute">{s.cost} {s.cost === 1 ? "ponto" : "pontos"}</span>
