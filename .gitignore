@@ -7,3 +7,4 @@ dist/
 apps/desktop/src-tauri/gen/
 .env*
 bindings/
+apps/desktop/src-tauri/binaries/

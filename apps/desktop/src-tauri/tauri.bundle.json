@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/idle-companion-host"],
+    "resources": { "../../browser-extension/dist": "extension" }
+  }
+}

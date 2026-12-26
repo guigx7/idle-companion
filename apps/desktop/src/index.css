@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Archivo";
+  src: url("@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: block;
+}
+
+@theme {
+  --font-sans: "Archivo", system-ui, sans-serif;
+  /* Deep petrol: the forge at night. Brass is reserved for the next thing to do. */
+  --color-base: #11212b;
+  --color-panel: #172a35;
+  --color-raised: #20384a;
+  --color-line: #2c4655;
+  --color-ink: #e8eff1;
+  --color-soft: #a3b8c1;
+  --color-brass: #e0a94a;
+  --color-brass-deep: #c58a2b;
+  --color-steel: #3f9fc4;
+  --color-good: #6cc495;
+  --color-warn: #e8c063;
+  --color-bad: #f08c7c;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body {
+    background: var(--color-base);
+    color: var(--color-ink);
+    font-size: 14px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-stretch: 88%; font-weight: 640; line-height: 1.2; text-wrap: balance; }
+  h1 { font-size: 26px; }
+  h2 { font-size: 17px; }
+  h3 { font-size: 15px; }
+  button:not(:disabled), [role="button"] { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-brass); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: var(--color-brass-deep); color: var(--color-base); }
+}
+
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

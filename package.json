@@ -5,9 +5,12 @@
   "packageManager": "pnpm@11.13.1",
   "scripts": {
     "dev": "pnpm --filter @idle-companion/desktop tauri dev",
+    "dev:web": "pnpm --filter @idle-companion/desktop dev:web",
+    "bundle": "pnpm --filter @idle-companion/desktop bundle",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "contracts": "cargo test -q --workspace export_bindings"
+    "contracts": "cargo test -q --workspace export_bindings && node packages/game-contracts/scripts/index.mjs",
+    "lint": "pnpm -r lint && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check"
   }
 }

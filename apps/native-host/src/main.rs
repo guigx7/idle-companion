@@ -81,6 +81,16 @@ fn main() -> ExitCode {
             files.iter().for_each(|f| println!("{}", f.display()));
             Ok(())
         }),
+        "--status" => install::status().map_err(Into::into).map(|browsers| {
+            let names = |only: bool| -> Vec<&String> {
+                let found = browsers.iter().filter(|(_, ours)| *ours || !only);
+                found.map(|(name, _)| name).collect()
+            };
+            println!(
+                "{}",
+                serde_json::json!({ "browsers": names(false), "installed": names(true) })
+            );
+        }),
         "--uninstall" => install::uninstall().map_err(Into::into),
         origin if install::is_allowed_origin(origin) => serve(),
         _ => Err("this program is started by the browser".into()),

@@ -1,0 +1,153 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod bridge;
+
+use bridge::BridgeStatus;
+use game_legends_idle::LegendsIdle;
+use idle_core::GameRegistry;
+use idle_service::{Request, Service};
+use idle_storage::Storage;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+type App<'a> = State<'a, Arc<Service>>;
+
+const WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+#[tauri::command(async)]
+fn request(service: App, request: Request) -> Result<Value, String> {
+    service.handle(request).map_err(|e| {
+        service.log("error", "app", &e.to_string());
+        e.message()
+    })
+}
+
+#[tauri::command]
+async fn sync_knowledge(
+    app: AppHandle,
+    service: App<'_>,
+    game_id: String,
+) -> Result<Value, String> {
+    let progress = move |done: u32, total: u32| {
+        let _ = app.emit("knowledge-progress", json!({ "done": done, "total": total }));
+    };
+    let info = service.sync_knowledge(&game_id, progress).await?;
+    Ok(json!(info))
+}
+
+#[tauri::command(async)]
+fn bridge_status() -> Result<BridgeStatus, String> {
+    bridge::status()
+}
+
+#[tauri::command(async)]
+fn bridge_install() -> Result<BridgeStatus, String> {
+    bridge::install()
+}
+
+#[tauri::command(async)]
+fn bridge_uninstall() -> Result<BridgeStatus, String> {
+    bridge::uninstall()
+}
+
+#[tauri::command(async)]
+fn reveal_extension(app: AppHandle) -> Result<String, String> {
+    let folder = bridge::export_extension(&app)?;
+    app.opener()
+        .reveal_item_in_dir(folder.join("manifest.json"))
+        .map_err(|e| e.to_string())?;
+    Ok(folder.display().to_string())
+}
+
+/// Saves an export in the downloads folder and shows it.
+#[tauri::command(async)]
+fn save_export(app: AppHandle, service: App, profile_id: String) -> Result<String, String> {
+    let text = service
+        .handle(Request::Export { profile_id })
+        .map_err(|e| e.message())?;
+    let file = app
+        .path()
+        .download_dir()
+        .map_err(|e| e.to_string())?
+        .join(format!("idle-companion-{}.json", idle_core::now_ms()));
+    std::fs::write(&file, text.as_str().unwrap_or_default())
+        .map_err(|_| "Não foi possível gravar na pasta Downloads.".to_owned())?;
+    let _ = app.opener().reveal_item_in_dir(&file);
+    Ok(file.display().to_string())
+}
+
+/// Opens a page in the player's browser. Only sites declared by registered games are accepted.
+#[tauri::command(async)]
+fn open_site(app: AppHandle, service: App, url: String) -> Result<(), String> {
+    let games = service.handle(Request::Games).map_err(|e| e.message())?;
+    let allowed = games.as_array().into_iter().flatten().any(|game| {
+        ["website", "knowledgeUrl"].iter().any(|key| {
+            let site = game["descriptor"][key].as_str().unwrap_or_default();
+            let mut parts = site.splitn(4, '/');
+            let origin = match (parts.next(), parts.next(), parts.next()) {
+                (Some("https:"), Some(""), Some(host)) => format!("https://{host}/"),
+                _ => return false,
+            };
+            url.starts_with(&origin) || format!("{url}/") == origin
+        })
+    });
+    if !allowed {
+        return Err("Endereço não permitido.".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Tells the window when the bridge stored something. One pragma read, no polling of the game.
+fn watch(app: AppHandle, service: Arc<Service>) {
+    std::thread::spawn(move || {
+        let mut last = service.data_version().ok();
+        loop {
+            std::thread::sleep(WATCH_INTERVAL);
+            let version = service.data_version().ok();
+            if version != last {
+                last = version;
+                let _ = app.emit("data-changed", ());
+            }
+        }
+    });
+}
+
+fn main() {
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let path = idle_storage::default_database_path().ok_or("no data directory")?;
+            let mut registry = GameRegistry::default();
+            registry.register(Arc::new(LegendsIdle::default()));
+            let service = Arc::new(Service::new(registry, Storage::open(&path)?));
+            app.manage(service.clone());
+            watch(app.handle().clone(), service);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            request,
+            sync_knowledge,
+            bridge_status,
+            bridge_install,
+            bridge_uninstall,
+            reveal_extension,
+            save_export,
+            open_site
+        ])
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        eprintln!("idle-companion: {error}");
+        std::process::exit(1);
+    }
+}

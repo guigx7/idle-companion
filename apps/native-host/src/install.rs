@@ -77,6 +77,25 @@ pub fn uninstall() -> io::Result<()> {
     Ok(())
 }
 
+/// `(browser, registered to this executable)` for every browser found.
+#[cfg(not(windows))]
+pub fn status() -> io::Result<Vec<(String, bool)>> {
+    let expected = manifest(&std::env::current_exe()?.canonicalize()?);
+    Ok(browser_dirs()
+        .into_iter()
+        .map(|dir| {
+            let name = dir
+                .parent()
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let file = dir.join(format!("{HOST_NAME}.json"));
+            let current = std::fs::read_to_string(file).is_ok_and(|text| text == expected);
+            (name, current)
+        })
+        .collect())
+}
+
 #[cfg(windows)]
 const REGISTRY: [&str; 4] = [
     r"HKCU\Software\Google\Chrome\NativeMessagingHosts",
@@ -131,6 +150,22 @@ pub fn uninstall() -> io::Result<()> {
         reg(&["delete", &format!(r"{root}\{HOST_NAME}"), "/f"])?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+pub fn status() -> io::Result<Vec<(String, bool)>> {
+    let expected = manifest(&std::env::current_exe()?);
+    let current = std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join("idle-companion").join(format!("{HOST_NAME}.json")))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|text| text == expected);
+    REGISTRY
+        .iter()
+        .map(|root| {
+            let name = root.split('\\').rev().nth(1).unwrap_or_default().to_owned();
+            Ok((name, current && reg(&["query", &format!(r"{root}\{HOST_NAME}"), "/ve"])?))
+        })
+        .collect()
 }
 
 pub fn is_allowed_origin(origin: &str) -> bool {
