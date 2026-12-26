@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/core",
+  "crates/storage",
+  "crates/sync",
+  "crates/knowledge",
+  "crates/advisor",
+  "crates/games/legends-idle",
+  "apps/native-host",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[workspace.dependencies]
+idle-core = { path = "crates/core" }
+idle-storage = { path = "crates/storage" }
+idle-sync = { path = "crates/sync" }
+idle-knowledge = { path = "crates/knowledge" }
+idle-advisor = { path = "crates/advisor" }
+game-legends-idle = { path = "crates/games/legends-idle" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha2 = "0.10"
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2", "charset"] }
+scraper = "0.23"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ts-rs = { version = "11", features = ["serde-json-impl"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
