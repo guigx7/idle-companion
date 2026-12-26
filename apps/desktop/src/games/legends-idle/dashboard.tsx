@@ -4,7 +4,7 @@ import { Fact, Loaded, Meter, Note, Panel, Screen } from "@/components/common";
 import { RecommendationList } from "@/components/recommendations";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { ago, compact, duration, int } from "@/lib/format";
+import { ago, compact, duration, int, UNKNOWN } from "@/lib/format";
 import { useGoals, useNow, useRecommendations } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import { champion, useObjectives, useOverview, zone } from "./labels";
@@ -89,7 +89,7 @@ export function Dashboard() {
                   <dl className="grid grid-cols-2 gap-3">
                     <Fact label="Ouro" title={int(data.account.gold)}>{compact(data.account.gold)}</Fact>
                     <Fact label="Poções de Vida">{int(data.potions)}</Fact>
-                    <Fact label="Mochila">{int(data.account.bagUsed)} de {int(data.account.bagSize)}</Fact>
+                    <Fact label="Mochila">{data.account.bagSize === null ? UNKNOWN : `${int(data.account.bagUsed)} de ${int(data.account.bagSize)}`}</Fact>
                     <Fact label="Vagas no time">{int(data.account.openSlots)}</Fact>
                   </dl>
                 </Panel>

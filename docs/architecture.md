@@ -39,3 +39,19 @@ Ids derive from the content of the advice. The player's "done" and "dismissed" s
 - Imports: whole file validated before the first write, stored as `import`, never into a demo profile.
 - Webview: strict CSP, no remote content, two event permissions. `open_site` accepts only hosts declared by registered games.
 - SQL uses bound parameters; search terms are quoted before reaching FTS5. Wiki text is rendered as text.
+
+## Measured
+Release build on an Apple M5, macOS 26.6.2, 2026-12-26, demo account with the full wiki ruleset.
+
+| What | Value |
+|---|---|
+| App bundle | 16 MB |
+| Memory, main process | 93 MB RSS |
+| Memory, WebKit processes | 66 MB page, 31 MB GPU, 11 MB network |
+| Idle CPU | 0.13 s of CPU time in 20 s (about 0.7 %) |
+| Recommendations, all advisors | 8 to 11 ms |
+| Other screens | under 1 ms; talent plan 22 ms (10 points), 42 ms (25 points) |
+| Bridge, per message | 0.26 ms, 4.7 MB RSS |
+| Knowledge sync | 34.8 s |
+
+Startup time was not measured, only that the window was open within 8 s. Windows and Linux were not measured.

@@ -4,4 +4,8 @@ import type { ChampionSummary } from "./ChampionSummary";
 import type { MissionView } from "./MissionView";
 import type { Names } from "./Names";
 
-export type Overview = { names: Names, account: Account, potions: number, champions: Array<ChampionSummary>, missions: Array<MissionView>, knowledgeReady: boolean, };
+export type Overview = { names: Names, account: Account, 
+/**
+ * `None` until the bag is read.
+ */
+potions: number | null, champions: Array<ChampionSummary>, missions: Array<MissionView>, knowledgeReady: boolean, };

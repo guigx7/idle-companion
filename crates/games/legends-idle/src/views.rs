@@ -73,7 +73,8 @@ pub struct MissionView {
 pub struct Overview {
     pub names: Names,
     pub account: Account,
-    pub potions: u32,
+    /// `None` until the bag is read.
+    pub potions: Option<u32>,
     pub champions: Vec<ChampionSummary>,
     pub missions: Vec<MissionView>,
     pub knowledge_ready: bool,
@@ -123,7 +124,10 @@ pub fn overview(catalog: &Catalog, player: &Player, hunts: &[HuntPlan]) -> Overv
     Overview {
         names: Names::of(catalog),
         account: player.account.clone(),
-        potions: player.potions(),
+        potions: player
+            .seen
+            .contains_key("inventory")
+            .then(|| player.potions()),
         champions,
         missions: player
             .missions

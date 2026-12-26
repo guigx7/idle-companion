@@ -571,6 +571,13 @@ fn works_with_nothing_but_partial_data() {
         json!({ "champions": { "champions": [{ "id": "yone", "level": 3, "power": 10, "worn": [] }] } }),
     )]);
     LegendsIdle::default().recommend(&ctx).unwrap();
+    let overview = LegendsIdle::default()
+        .view("overview", &ctx, &Value::Null)
+        .unwrap();
+    assert!(
+        overview["potions"].is_null(),
+        "an unread bag is not an empty bag"
+    );
     ctx.knowledge = Arc::new(KnowledgeSet::default());
     let game = LegendsIdle::default();
     game.recommend(&ctx).unwrap();
