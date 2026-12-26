@@ -351,8 +351,11 @@ impl Advice<'_> {
                 .iter()
                 .map(|s| {
                     Step::new(format!(
-                        "{}: do nível {} ao {} ({} pontos).",
-                        s.name, s.from_rank, s.to_rank, s.cost
+                        "{}: do nível {} ao {} ({}).",
+                        s.name,
+                        s.from_rank,
+                        s.to_rank,
+                        plural(s.cost as usize, "ponto", "pontos")
                     ))
                     .entity(&s.node_id)
                 })

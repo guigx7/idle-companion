@@ -90,12 +90,12 @@ function Gear({ plan, target, names }: { plan: GearPlan; target: TargetItem[]; n
         <h2 className="mb-1">Conjunto alvo</h2>
         <p className="mb-3 text-soft">Itens que a wiki associa ao caminho de talentos.</p>
         {target.length === 0 ? <p className="text-soft">Nenhum conjunto definido para este caminho.</p> : (
-          <Table head={["Item", "Você tem", "Usável desde", "Onde cai"]}>
+          <Table head={["Item", "Você tem", "Começa a cair", "Onde cai"]}>
             {target.map((t) => (
               <tr key={t.id}>
                 <td className={cell}><Site url={t.url}>{t.name}</Site>{t.special.length > 0 && <span className="block text-[13px] text-soft">{t.special.join(", ")} (não calculado)</span>}</td>
                 <td className={cell}>{t.owned ? <ItemName item={t.owned} /> : "Não"}</td>
-                <td className={cell}>Nível {t.firstBand}</td>
+                <td className={cell}>Faixa {t.firstBand}</td>
                 <td className={cell}>{t.zones.length ? t.zones.map((z) => zone(names, z)).join(", ") : t.firstZone ? `Nenhuma zona aberta. A primeira é ${zone(names, t.firstZone)}` : "Não cai em zonas"}</td>
               </tr>
             ))}

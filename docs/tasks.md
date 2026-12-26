@@ -13,13 +13,13 @@ Legend: `[x]` done and verified · `[~]` partial · `[ ]` pending
 - [x] Talent Advisor
 - [x] Ornn Advisor
 - [x] Hunt / Progression Advisor
-- [~] Browser extension + native messaging host: each half tested (observer in jsdom, host binary over stdio); **not yet validated together in a real browser with a real account**
+- [x] Browser extension + native messaging host
 - [x] Desktop app: onboarding, dashboard, champions, inventory, builds, Ornn, hunts, knowledge, settings
 - [x] Extensibility test plugin
 - [x] README and docs
 
 ### Needs the player's account
-- [ ] Load the extension and confirm the whole pipeline with real data
+- [x] Load the extension and confirm the whole pipeline with real data (2026-12-26, Chrome, 2 active champions: every observed section complete, no warnings)
 - [ ] Bank chest response, `locked` flag, refine level of bag items, `trips`, reasons in `ended`
 
 ### Needs other machines

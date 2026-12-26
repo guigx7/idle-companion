@@ -10,6 +10,8 @@ use ts_rs::TS;
 
 /// The game itself only suggests a replacement from +3 %.
 pub const MIN_REPLACEMENT_GAIN: f64 = 0.03;
+/// Product heuristic, see `docs/legends-idle/formula-coverage.md`.
+const MIN_GAIN_LOSING_EFFECT: f64 = 0.10;
 const GEAR_SLOTS: usize = 6;
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -129,11 +131,7 @@ pub fn plan(
                     let stats = seat.model.swap(&seat.stats, removed, Some(item));
                     let after = seat.model.evaluate(&stats, &Modifiers::default());
                     let gain = score(before, after, &seat.objective);
-                    let required = if removed.is_some() {
-                        MIN_REPLACEMENT_GAIN
-                    } else {
-                        1e-6
-                    };
+                    let required = required_gain(catalog, removed, item);
                     if gain < required {
                         continue;
                     }
@@ -163,6 +161,24 @@ pub fn plan(
         .into_iter()
         .map(|seat| summarize(catalog, player, seat))
         .collect()
+}
+
+/// Losing an effect the calculator cannot see needs a gain large enough to outweigh the doubt.
+fn required_gain(catalog: &Catalog, removed: Option<&Item>, added: &Item) -> f64 {
+    let effects = |i: &Item| {
+        catalog
+            .items
+            .get(&i.item_id)
+            .map(|d| d.special.as_slice())
+            .unwrap_or_default()
+    };
+    match removed {
+        None => 1e-6,
+        Some(old) if effects(old).iter().any(|e| !effects(added).contains(e)) => {
+            MIN_GAIN_LOSING_EFFECT
+        }
+        Some(_) => MIN_REPLACEMENT_GAIN,
+    }
 }
 
 fn can_wear(item: &Item, level: u32) -> bool {
@@ -255,5 +271,34 @@ fn summarize(catalog: &Catalog, player: &Player, seat: Seat) -> GearPlan {
         endurance_change: change(first.endurance, last.endurance),
         derived_stats: seat.model.derived,
         calibrated: seat.model.calibrated,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::ItemDefinition;
+
+    #[test]
+    fn giving_up_an_unknown_effect_needs_a_larger_gain() {
+        let mut catalog = Catalog::default();
+        for (id, special) in [("boots", vec![]), ("path", vec!["Caminho".to_owned()])] {
+            let definition = ItemDefinition {
+                id: id.into(),
+                special,
+                ..Default::default()
+            };
+            catalog.items.insert(id.into(), definition);
+        }
+        let item = |id: &str| Item {
+            item_id: id.into(),
+            ..Default::default()
+        };
+        let (plain, special) = (item("boots"), item("path"));
+        let required = |old, new| required_gain(&catalog, old, new);
+        assert_eq!(required(Some(&special), &plain), MIN_GAIN_LOSING_EFFECT);
+        assert_eq!(required(Some(&plain), &special), MIN_REPLACEMENT_GAIN);
+        assert_eq!(required(Some(&special), &special), MIN_REPLACEMENT_GAIN);
+        assert!(required(None, &plain) < MIN_REPLACEMENT_GAIN);
     }
 }
