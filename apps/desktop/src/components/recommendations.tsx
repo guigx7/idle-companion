@@ -161,7 +161,7 @@ export function RecommendationList({ items, art, highlight, empty }: Props) {
     <div className="space-y-4">
       {active.length === 0 && <Empty title="Nada pendente" icon={<CircleCheck />}>{empty}</Empty>}
       {first && (
-        <Card className="relative overflow-hidden">
+        <Card className="relative isolate overflow-hidden">
           <div aria-hidden className="mesh absolute -top-40 -right-10 -left-10 h-72" />
           <div aria-hidden className="absolute inset-0 bg-linear-to-b from-transparent via-card/80 via-45% to-card" />
           <article className="relative p-7">

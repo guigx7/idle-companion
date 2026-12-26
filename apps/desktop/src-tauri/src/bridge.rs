@@ -62,8 +62,12 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        if entry.file_type()?.is_file() {
-            std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
         }
     }
     Ok(())
@@ -94,4 +98,22 @@ pub fn export_extension(app: &AppHandle) -> Result<PathBuf, String> {
     copy_dir(&source, &target)
         .map_err(|_| "Não foi possível copiar a extensão para a pasta de dados.".to_owned())?;
     Ok(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_the_extension_with_its_folders() {
+        let root = std::env::temp_dir().join(format!("idle-companion-copy-{}", std::process::id()));
+        let (from, to) = (root.join("from"), root.join("to"));
+        std::fs::create_dir_all(from.join("icons")).unwrap();
+        std::fs::write(from.join("manifest.json"), "{}").unwrap();
+        std::fs::write(from.join("icons/16.png"), "png").unwrap();
+        copy_dir(&from, &to).unwrap();
+        assert!(to.join("manifest.json").is_file());
+        assert!(to.join("icons/16.png").is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

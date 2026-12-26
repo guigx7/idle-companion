@@ -419,7 +419,9 @@ impl Storage {
         fresh: &[Recommendation],
     ) -> Result<Vec<TrackedRecommendation>> {
         let now = now_ms();
-        let tx = self.db.transaction()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "UPDATE recommendations SET state = 'outdated', updated_at = ?2
              WHERE profile_id = ?1 AND state IN ('open', 'blocked')",
@@ -487,7 +489,9 @@ impl Storage {
         set: &KnowledgeSet,
         coverage: &KnowledgeCoverage,
     ) -> Result<()> {
-        let tx = self.db.transaction()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM knowledge_versions WHERE game_id = ?1 AND (version = ?2 OR active = 0)",
             params![game_id, set.version],

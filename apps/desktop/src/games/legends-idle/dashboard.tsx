@@ -71,7 +71,7 @@ export function Dashboard() {
           <Screen title="O que fazer agora"
             actions={
               <>
-                <Select label="Objetivo" prefix="Objetivo" className="w-52" value={goals?.objective || "balanced"} options={objectives} onChange={(objective) => update({ objective })} />
+                <Select label="Objetivo" prefix="Objetivo" className="w-64" value={goals?.objective || "balanced"} options={objectives} onChange={(objective) => update({ objective })} />
                 <Select label="Mostrar" className="w-48" value={filter} onChange={setFilter}
                   options={[["", "Conta inteira"], ...team.map((c) => [c.id, champion(data.names, c.id), <Portrait key={c.id} id={c.id} size={21} />] as const)]} />
               </>
