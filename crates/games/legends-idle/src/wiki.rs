@@ -432,7 +432,7 @@ fn parse_costs(raw: &str) -> Option<Vec<u32>> {
     let (levels, points) = raw.split_once(',')?;
     let levels = number(levels)? as u32;
     let points = number(points)? as u32;
-    (levels > 0 && points % levels == 0).then(|| vec![points / levels; levels as usize])
+    (levels > 0 && points.is_multiple_of(levels)).then(|| vec![points / levels; levels as usize])
 }
 
 fn parse_tree(champion: &str, doc: &Html, item_ids: &HashMap<String, String>) -> Option<Tree> {

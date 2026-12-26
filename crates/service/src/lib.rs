@@ -14,6 +14,9 @@ use ts_rs::TS;
 const EVENTS_SHOWN: u32 = 50;
 const LOGS_SHOWN: u32 = 200;
 const SEARCH_RESULTS: u32 = 40;
+const DAY_MS: Millis = 86_400_000;
+/// Preference with the number of days hunts are kept. Absent or `0` keeps everything.
+const RETENTION_KEY: &str = "sessionRetentionDays";
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(
@@ -171,6 +174,19 @@ impl Service {
         }
     }
 
+    /// Applies the history limit chosen by the player.
+    pub fn prune(&self) -> Result<()> {
+        let storage = lock(&self.storage);
+        let days = storage
+            .preference(RETENTION_KEY)?
+            .and_then(|d| d.parse::<i64>().ok())
+            .filter(|d| (1..=3650).contains(d));
+        if let Some(days) = days {
+            storage.prune_sessions(now_ms() - days * DAY_MS)?;
+        }
+        Ok(())
+    }
+
     fn game(&self, id: &str) -> Result<&Arc<dyn GamePlugin>> {
         self.registry
             .get(id)
@@ -288,7 +304,9 @@ impl Service {
             Request::Logs => json(&lock(&self.storage).logs(LOGS_SHOWN)?)?,
             Request::Preference { key } => json(&lock(&self.storage).preference(&key)?)?,
             Request::SetPreference { key, value } => {
-                json(&lock(&self.storage).set_preference(&key, &value)?)?
+                lock(&self.storage).set_preference(&key, &value)?;
+                self.prune()?;
+                Value::Null
             }
         })
     }

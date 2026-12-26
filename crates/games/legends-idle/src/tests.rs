@@ -692,3 +692,120 @@ fn comparison_is_antisymmetric_in_direction() {
     assert!(up.damage_change.unwrap() > 0.0 && down.damage_change.unwrap() < 0.0);
     assert!(!up.unevaluated.is_empty());
 }
+
+/// Deterministic generator: failures are reproducible from the seed.
+struct Rng(u64);
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+#[test]
+fn random_accounts_never_break_the_invariants() {
+    const DEFINITIONS: [(&str, &str); 7] = [
+        ("long-sword", "basic"),
+        ("dagger", "basic"),
+        ("boots", "boots"),
+        ("berserkers-greaves", "boots"),
+        ("giants-belt", "epic"),
+        ("serrated-dirk", "epic"),
+        ("infinity-edge", "legendary"),
+    ];
+    let base = demo();
+    for seed in 1..=150u64 {
+        let mut rng = Rng(seed * 0x9E37_79B9);
+        let gold = rng.below(300_000) as f64;
+        let reserve = rng.below(200_000) as f64;
+        let items: Vec<Value> = (0..rng.below(40))
+            .map(|i| {
+                let (id, tier) = DEFINITIONS[rng.below(7) as usize];
+                json!({
+                    "id": format!("i{i}"), "itemId": id, "name": id, "tier": tier,
+                    "quality": QUALITIES[rng.below(7) as usize], "refine": rng.below(11),
+                    "stats": { "ad": rng.below(60), "hp": rng.below(400) },
+                    "band": { "born": *[1, 10, 20, 50].get(rng.below(4) as usize).unwrap(), "raised": 1 },
+                    "locked": rng.below(5) == 0, "bought": rng.below(6) == 0, "sellValue": 10,
+                })
+            })
+            .collect();
+        let mut ctx = base.clone();
+        let snapshot = raw(json!({ "me": { "character": {
+            "championId": "yone", "level": 18, "gold": gold, "inventory": items
+        } } }));
+        let fresh = LegendsIdle::default().validate_snapshot(&snapshot).unwrap();
+        ctx.sections.extend(fresh.sections);
+        ctx.goals.reserves.insert("gold".into(), reserve);
+        let essence: BTreeMap<&str, u64> = ["C", "B", "A", "S", "SS"]
+            .into_iter()
+            .map(|q| (q, rng.below(60)))
+            .collect();
+        let mut materials = raw(json!({ "materials": { "essence": essence } }));
+        materials.source = DataSource::Manual;
+        ctx.sections.extend(
+            LegendsIdle::default()
+                .validate_snapshot(&materials)
+                .unwrap()
+                .sections,
+        );
+
+        let (catalog, player) = load(&ctx);
+        let analysis = analyse(&ctx, &catalog, &player);
+        let mut promised = BTreeSet::new();
+        for plan in &analysis.gear {
+            assert!(
+                plan.proposed.iter().filter(|i| !i.is_boots()).count() <= 6,
+                "seed {seed}"
+            );
+            assert!(
+                plan.proposed.iter().filter(|i| i.is_boots()).count() <= 1,
+                "seed {seed}"
+            );
+            for item in &plan.proposed {
+                assert!(
+                    promised.insert(item.id.clone()),
+                    "seed {seed}: {} twice",
+                    item.id
+                );
+            }
+        }
+        let mut spent = 0.0;
+        let mut essences = BTreeMap::<String, u64>::new();
+        let mut used = BTreeSet::new();
+        for step in analysis.craft.options.iter().filter(|o| o.order.is_some()) {
+            spent += step.worst_gold.unwrap();
+            if let Some(e) = &step.essence {
+                *essences.entry(e.quality.clone()).or_default() += u64::from(e.worst.unwrap());
+            }
+            for item in &step.items {
+                assert!(
+                    used.insert(item.id.clone()),
+                    "seed {seed}: {} used twice",
+                    item.id
+                );
+            }
+            if step.kind == crate::ornn::CraftKind::Merge {
+                for item in &step.items {
+                    assert!(
+                        !item.locked && !item.bought && item.refine == 0,
+                        "seed {seed}"
+                    );
+                    assert!(!promised.contains(&item.id), "seed {seed}");
+                }
+            }
+        }
+        assert!(
+            spent <= (gold - reserve).max(0.0),
+            "seed {seed}: over budget"
+        );
+        for (quality, amount) in essences {
+            assert!(
+                amount <= essence[quality.as_str()],
+                "seed {seed}: essence {quality}"
+            );
+        }
+    }
+}

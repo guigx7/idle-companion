@@ -134,6 +134,7 @@ fn main() {
             let mut registry = GameRegistry::default();
             registry.register(Arc::new(LegendsIdle::default()));
             let service = Arc::new(Service::new(registry, Storage::open(&path)?));
+            service.prune()?;
             app.manage(service.clone());
             watch(app.handle().clone(), service);
             Ok(())

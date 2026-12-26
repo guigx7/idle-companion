@@ -41,6 +41,7 @@ export function Settings() {
           )}
         </section>
         {current && <Priorities />}
+        <Retention />
         <section>
           <h2 className="mb-2">Registro</h2>
           {!logs.data?.length ? <p className="text-soft">Nenhum aviso ou erro registrado.</p> : (
@@ -84,6 +85,21 @@ function Priorities() {
           ))}
         </ul>
       </Panel>
+    </section>
+  );
+}
+
+const RETENTION = "sessionRetentionDays";
+
+function Retention() {
+  const value = useQuery({ queryKey: ["preference", RETENTION], queryFn: () => api.ask({ command: "preference", key: RETENTION }) });
+  const save = useRequest<"setPreference">("Limite de histórico salvo.");
+  return (
+    <section>
+      <h2 className="mb-1">Histórico de caçadas</h2>
+      <p className="mb-3 text-soft">Sessões mais antigas que o limite são apagadas deste computador na hora.</p>
+      <Select label="Guardar histórico por" className="w-52" value={value.data ?? "0"} onChange={(days) => save.mutate({ command: "setPreference", key: RETENTION, value: days })}
+        options={[["0", "Sem limite"], ["30", "30 dias"], ["90", "90 dias"], ["365", "1 ano"]]} />
     </section>
   );
 }

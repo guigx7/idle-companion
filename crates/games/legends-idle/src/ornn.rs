@@ -107,8 +107,10 @@ pub fn merge_groups(items: &[Item], reserved: &BTreeSet<String>) -> Vec<Vec<Item
         .flat_map(|mut group| {
             group.sort_by_key(|i| (i.band(), i.id.clone()));
             group
-                .chunks_exact(3)
-                .map(<[Item]>::to_vec)
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|three| three.to_vec())
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -272,7 +274,8 @@ fn refine_option(
     let before = model.baseline();
     let worn = plan.current.iter().any(|i| i.id == item.id);
     // Ranked by: worth doing, affordable, gain per gold at risk.
-    let mut best: Option<((bool, bool), f64, u8, f64, RefineOdds)> = None;
+    type Ranked = ((bool, bool), f64, u8, f64, RefineOdds);
+    let mut best: Option<Ranked> = None;
     for to in item.refine + 1..=(item.refine + 3).min(10) {
         let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails)?;
         let next = refined(rules, item, to);

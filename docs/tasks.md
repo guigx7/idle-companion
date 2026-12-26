@@ -4,22 +4,29 @@ Legend: `[x]` done and verified · `[~]` partial · `[ ]` pending
 
 ## P0
 - [x] Phase 0: integration discovery with a real account (passive, read-only)
-- [ ] Core contracts and `GameRegistry`
-- [ ] SQLite storage, migrations, retention, export/delete
-- [ ] Knowledge sync (wiki crawler, atomic versions, coverage)
-- [ ] Legends Idle normaliser and fixtures
-- [ ] Formulas with documented examples
-- [ ] Gear Advisor (global allocation)
-- [ ] Talent Advisor
-- [ ] Ornn Advisor
-- [ ] Hunt / Progression Advisor
-- [ ] Browser extension + native messaging host
-- [ ] Desktop app: onboarding, dashboard, champions, inventory, builds, Ornn, hunts, knowledge, settings
-- [ ] Extensibility test plugin
-- [ ] README and docs
+- [x] Core contracts and `GameRegistry`
+- [x] SQLite storage, migrations, retention, export/delete
+- [x] Knowledge sync (wiki crawler, atomic versions, coverage)
+- [x] Legends Idle normaliser and fixtures
+- [x] Formulas with documented examples
+- [x] Gear Advisor (global allocation)
+- [x] Talent Advisor
+- [x] Ornn Advisor
+- [x] Hunt / Progression Advisor
+- [~] Browser extension + native messaging host: each half tested (observer in jsdom, host binary over stdio); **not yet validated together in a real browser with a real account**
+- [x] Desktop app: onboarding, dashboard, champions, inventory, builds, Ornn, hunts, knowledge, settings
+- [x] Extensibility test plugin
+- [x] README and docs
+
+### Needs the player's account
+- [ ] Load the extension and confirm the whole pipeline with real data
+- [ ] Bank chest response, `locked` flag, refine level of bag items, `trips`, reasons in `ended`
+
+### Needs other machines
+- [ ] Windows and Linux builds (code paths exist, never run)
 
 ## P1
-- [ ] Local search over knowledge (FTS5)
+- [x] Local search over knowledge (FTS5)
 - [ ] Optional LLM assistant
 - [ ] System notifications
 

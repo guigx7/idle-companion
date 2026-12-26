@@ -153,7 +153,7 @@ pub fn observe<'a>(
     ] {
         *total /= rate.hours;
     }
-    rate.potions_per_hour = (potion_hours > 0.0).then(|| potions / potion_hours);
+    rate.potions_per_hour = (potion_hours > 0.0).then_some(potions / potion_hours);
     Some(rate)
 }
 

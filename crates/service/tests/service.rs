@@ -292,3 +292,30 @@ fn typed_materials_are_validated_by_the_game() {
         (Some(true), Some("manual"))
     );
 }
+
+#[test]
+fn history_limit_removes_only_old_hunts() {
+    let s = service();
+    let demo = ask(
+        &s,
+        json!({ "command": "startDemo", "gameId": "legends-idle" }),
+    );
+    let count = || {
+        let view = ask(
+            &s,
+            json!({ "command": "view", "profileId": demo, "name": "hunts" }),
+        );
+        view["sessions"].as_array().unwrap().len()
+    };
+    assert_eq!(count(), 2);
+    ask(
+        &s,
+        json!({ "command": "setPreference", "key": "sessionRetentionDays", "value": "0" }),
+    );
+    assert_eq!(count(), 2);
+    ask(
+        &s,
+        json!({ "command": "setPreference", "key": "sessionRetentionDays", "value": "1" }),
+    );
+    assert_eq!(count(), 1);
+}
