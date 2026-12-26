@@ -44,7 +44,9 @@ pub fn evaluate(
         r.game_id == game_id
             && r.profile_id == context.profile_id
             && !r.steps.is_empty()
-            && r.costs.iter().all(|c| c.amount.is_finite() && c.amount >= 0.0)
+            && r.costs
+                .iter()
+                .all(|c| c.amount.is_finite() && c.amount >= 0.0)
     });
     out.sort_by(|a, b| {
         a.blockers

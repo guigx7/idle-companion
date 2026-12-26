@@ -1,0 +1,816 @@
+//! Turns advisor results into the shared recommendation contract, in PT-BR.
+
+use crate::catalog::*;
+use crate::formulas::*;
+use crate::gear::GearPlan;
+use crate::hunt::{HuntPlan, MIN_ZONE_GAIN, ZoneFit};
+use crate::inventory::{Destination, SortedItem};
+use crate::ornn::{CraftKind, CraftPlan};
+use crate::state::Player;
+use crate::talents::{Blocker, TalentPlan};
+use crate::wiki::BASE;
+use crate::{GAME_ID, RULESET};
+use idle_core::*;
+
+const STALE_AFTER_MS: Millis = 24 * 3_600_000;
+/// Below this, live fields are treated as current.
+const LIVE_WINDOW_MS: Millis = 3 * 60_000;
+
+pub struct Advice<'a> {
+    pub context: &'a AdvisorContext,
+    pub catalog: &'a Catalog,
+    pub player: &'a Player,
+    pub gear: &'a [GearPlan],
+    pub talents: &'a [TalentPlan],
+    pub craft: &'a CraftPlan,
+    pub hunts: &'a [HuntPlan],
+    pub inventory: &'a [SortedItem],
+}
+
+pub fn thousands(value: f64) -> String {
+    let digits = format!("{:.0}", value.abs());
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    if value < 0.0 { format!("-{out}") } else { out }
+}
+
+fn percent(value: f64) -> String {
+    format!("{:+.1}%", value * 100.0).replace('.', ",")
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn objective_label(id: &str) -> &'static str {
+    crate::OBJECTIVES
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map_or("Balanceado", |(_, label)| label)
+}
+
+impl Advice<'_> {
+    fn base(
+        &self,
+        category: Category,
+        priority: Priority,
+        key: &[&str],
+        champion: Option<&str>,
+        title: String,
+        sections: &[&str],
+    ) -> Recommendation {
+        let category_key = format!("{category:?}");
+        let mut parts = vec![self.context.profile_id.as_str(), &category_key];
+        parts.extend(champion);
+        parts.extend(key);
+        let objective = champion.map_or(self.context.goals.objective.as_str(), |c| {
+            self.context.goals.objective_for(c)
+        });
+        Recommendation {
+            id: stable_id(&parts),
+            game_id: GAME_ID.into(),
+            profile_id: self.context.profile_id.clone(),
+            champion_ids: champion.map(str::to_owned).into_iter().collect(),
+            category,
+            priority,
+            title,
+            reason: String::new(),
+            steps: vec![],
+            objective: objective_label(objective).into(),
+            costs: vec![],
+            effects: vec![],
+            risks: vec![],
+            blockers: vec![],
+            confidence: Confidence::Medium,
+            sources: vec![],
+            snapshot_id: self.context.snapshot_id.clone(),
+            rule_version: format!("{RULESET}+{}", self.catalog.version),
+            data_observed_at: self.player.seen_at(sections),
+            generated_at: self.context.now,
+        }
+    }
+
+    fn source(&self, path: &str, anchor: Option<&str>) -> SourceRef {
+        SourceRef {
+            url: format!("{BASE}{path}"),
+            anchor: anchor.map(str::to_owned),
+            knowledge_version: self.catalog.version.clone(),
+        }
+    }
+
+    pub fn all(&self) -> Vec<Recommendation> {
+        let mut out = vec![];
+        self.team(&mut out);
+        self.gear(&mut out);
+        self.talents(&mut out);
+        self.craft(&mut out);
+        self.hunts(&mut out);
+        self.inventory(&mut out);
+        self.goals(&mut out);
+        for rec in &mut out {
+            let age = self.context.now - rec.data_observed_at;
+            if age > STALE_AFTER_MS {
+                rec.confidence = rec.confidence.min(Confidence::Low);
+                rec.risks
+                    .push("Os dados têm mais de um dia: abra o jogo para atualizar.".into());
+            }
+        }
+        out
+    }
+
+    // ---- champion status: only observed facts ----
+
+    fn team(&self, out: &mut Vec<Recommendation>) {
+        let live = self.context.now - self.player.seen_at(&["team"]) <= LIVE_WINDOW_MS;
+        for member in &self.player.team {
+            let name = self.catalog.champion_name(&member.champion_id);
+            if !member.hunting {
+                let mut rec = self.base(
+                    Category::Hunt,
+                    if live {
+                        Priority::Critical
+                    } else {
+                        Priority::High
+                    },
+                    &["idle"],
+                    Some(&member.champion_id),
+                    format!("{name} está parado"),
+                    &["team"],
+                );
+                rec.reason = match &member.ended {
+                    Some(why) => {
+                        format!("A última caçada terminou (motivo informado pelo jogo: {why}).")
+                    }
+                    None => "O campeão está no time, mas não está caçando.".into(),
+                };
+                let zone = member
+                    .last_zone
+                    .as_deref()
+                    .map_or("a melhor zona aberta", |z| self.catalog.zone_name(z));
+                rec.steps = vec![Step::new(format!("No jogo, mande {name} para {zone}."))];
+                rec.effects = vec![Effect {
+                    metric: "Caçando".into(),
+                    before: Some(0.0),
+                    after: Some(1.0),
+                    unit: "campeão".into(),
+                    evidence: Evidence::Observed,
+                }];
+                rec.confidence = if live {
+                    Confidence::High
+                } else {
+                    Confidence::Low
+                };
+                rec.sources = vec![self.source("/sistemas/time", None)];
+                out.push(rec);
+            }
+        }
+        let account = &self.player.account;
+        if let Some(slots) = account.open_slots
+            && !self.player.team.is_empty()
+            && slots as usize > self.player.team.len()
+        {
+            let free = slots as usize - self.player.team.len();
+            let mut rec = self.base(
+                Category::Progression,
+                Priority::High,
+                &["slots"],
+                None,
+                format!(
+                    "Você tem {} no time",
+                    plural(free, "vaga livre", "vagas livres")
+                ),
+                &["slots", "team"],
+            );
+            rec.reason =
+                "Cada campeão a mais caça em paralelo, com a mesma bolsa e o mesmo ouro.".into();
+            rec.steps = vec![Step::new(
+                "Na Ficha (C), aba Campeões, ponha mais um campeão no time e escolha a caçada.",
+            )];
+            rec.confidence = Confidence::High;
+            rec.sources = vec![self.source("/sistemas/time", Some("vagas"))];
+            out.push(rec);
+        }
+        if let (Some(used), Some(size)) = (account.bag_used, account.bag_size)
+            && size > 0
+            && used * 10 >= size * 9
+        {
+            let mut rec = self.base(
+                Category::Inventory,
+                if used >= size {
+                    Priority::Critical
+                } else {
+                    Priority::High
+                },
+                &["bag"],
+                None,
+                format!("Mochila quase cheia: {used} de {size}"),
+                &["account"],
+            );
+            rec.reason = "Com a mochila cheia, o item que cair vira ouro na hora.".into();
+            rec.steps = vec![Step::new(
+                "Abra o Inventário e siga os destinos sugeridos para liberar espaço.",
+            )];
+            rec.confidence = Confidence::High;
+            rec.sources = vec![self.source("/sistemas/mochila-e-banco", None)];
+            out.push(rec);
+        }
+    }
+
+    fn gear(&self, out: &mut Vec<Recommendation>) {
+        for plan in self.gear.iter().filter(|p| !p.swaps.is_empty()) {
+            let name = self.catalog.champion_name(&plan.champion_id);
+            let sheet = format!("champion:{}", plan.champion_id);
+            let sections: Vec<&str> = if plan.derived_stats {
+                vec!["inventory", "roster"]
+            } else {
+                vec!["inventory", &sheet]
+            };
+            let ids: Vec<&str> = plan.swaps.iter().map(|s| s.add.id.as_str()).collect();
+            let gain: f64 = plan.swaps.iter().map(|s| s.gain).sum();
+            let mut rec = self.base(
+                Category::Gear,
+                if gain >= 0.10 {
+                    Priority::High
+                } else {
+                    Priority::Medium
+                },
+                &ids,
+                Some(&plan.champion_id),
+                format!(
+                    "Equipe {} em {name}",
+                    plural(plan.swaps.len(), "item melhor", "itens melhores")
+                ),
+                &sections,
+            );
+            rec.reason = format!(
+                "São itens que você já tem. Para o objetivo {}, o conjunto muda o dano em {} e a resistência em {} (estimativa).",
+                rec.objective,
+                percent(plan.damage_change),
+                percent(plan.endurance_change)
+            );
+            for swap in &plan.swaps {
+                let mut step = Step::new(match &swap.remove {
+                    Some(old) => {
+                        format!("Equipe {} no lugar de {}.", swap.add.label(), old.label())
+                    }
+                    None => format!("Equipe {} no espaço livre.", swap.add.label()),
+                })
+                .entity(&swap.add.id);
+                if let Some(old) = &swap.remove {
+                    step = step.entity(&old.id);
+                }
+                if let Some(owner) = &swap.taken_from {
+                    step.prerequisites.push(format!(
+                        "Tire o item de {}, que está fora do time.",
+                        self.catalog.champion_name(owner)
+                    ));
+                }
+                if swap.add.location == "bank" {
+                    step.prerequisites
+                        .push("Retire o item do baú, na Fonte.".into());
+                }
+                rec.steps.push(step);
+            }
+            rec.effects = vec![
+                Effect {
+                    metric: "Dano por segundo".into(),
+                    before: Some(100.0),
+                    after: Some(100.0 * (1.0 + plan.damage_change)),
+                    unit: "% do atual".into(),
+                    evidence: Evidence::Estimated,
+                },
+                Effect {
+                    metric: "Resistência a dano".into(),
+                    before: Some(100.0),
+                    after: Some(100.0 * (1.0 + plan.endurance_change)),
+                    unit: "% da atual".into(),
+                    evidence: Evidence::Estimated,
+                },
+            ];
+            let unknown: Vec<String> = plan
+                .swaps
+                .iter()
+                .flat_map(|s| s.unevaluated.clone())
+                .collect();
+            if !unknown.is_empty() {
+                rec.risks
+                    .push(format!("Efeitos fora da conta: {}.", unknown.join("; ")));
+            }
+            if plan.derived_stats {
+                rec.risks.push(format!(
+                    "Atributos de {name} calculados pela wiki, sem os talentos: o jogo só mostra a ficha do campeão em foco."
+                ));
+            }
+            rec.confidence = match (plan.derived_stats, plan.calibrated, unknown.is_empty()) {
+                (false, true, true) => Confidence::High,
+                (false, _, _) => Confidence::Medium,
+                _ => Confidence::Low,
+            };
+            rec.sources = vec![
+                self.source("/formulas/dano", None),
+                self.source("/sistemas/qualidade", Some("letras")),
+            ];
+            out.push(rec);
+        }
+    }
+
+    fn talents(&self, out: &mut Vec<Recommendation>) {
+        for plan in self.talents.iter().filter(|p| p.free > 0) {
+            let now: Vec<_> = plan.steps.iter().filter(|s| s.affordable_now).collect();
+            if now.is_empty() {
+                continue;
+            }
+            let name = self.catalog.champion_name(&plan.champion_id);
+            let keys: Vec<String> = now
+                .iter()
+                .map(|s| format!("{}{}", s.node_id, s.to_rank))
+                .collect();
+            let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+            let section = format!("tree:{}", plan.champion_id);
+            let mut rec = self.base(
+                Category::Talent,
+                Priority::High,
+                &key_refs,
+                Some(&plan.champion_id),
+                format!(
+                    "Gaste {} de {name}",
+                    plural(plan.free as usize, "ponto de talento", "pontos de talento")
+                ),
+                &[&section],
+            );
+            rec.reason = format!(
+                "Segue o caminho {}. A ordem respeita fileiras, posturas e façanhas; é uma heurística, não um ótimo comprovado.",
+                plan.path
+            );
+            rec.steps = now
+                .iter()
+                .map(|s| {
+                    Step::new(format!(
+                        "{}: do nível {} ao {} ({} pontos).",
+                        s.name, s.from_rank, s.to_rank, s.cost
+                    ))
+                    .entity(&s.node_id)
+                })
+                .collect();
+            let gain: f64 = now.iter().filter_map(|s| s.gain).sum();
+            rec.effects = vec![Effect {
+                metric: format!("Ganho para {}", rec.objective),
+                before: Some(0.0),
+                after: (gain > 0.0).then_some(gain * 100.0),
+                unit: "%".into(),
+                evidence: if gain > 0.0 {
+                    Evidence::Estimated
+                } else {
+                    Evidence::Unknown
+                },
+            }];
+            if now.iter().any(|s| s.gain.is_none()) {
+                rec.risks
+                    .push("Parte dos efeitos é condicional e não entra na conta.".into());
+            }
+            rec.risks.push(
+                "Pontos confirmados só voltam redistribuindo a árvore inteira, por 500.000 de ouro na primeira vez e o dobro a cada nova.".into(),
+            );
+            rec.confidence = Confidence::Medium;
+            rec.sources = vec![
+                self.source(&format!("/arvores/{}", plan.champion_id), None),
+                self.source("/sistemas/arvores", None),
+            ];
+            out.push(rec);
+        }
+        // Feats worth chasing: only when the gate is already open.
+        for plan in self.talents {
+            let next = plan.blocked.iter().find_map(|b| match &b.blocker {
+                Blocker::Feat {
+                    text,
+                    target,
+                    progress: Some(p),
+                } => Some((b, text, *target, *p)),
+                _ => None,
+            });
+            let Some((node, text, target, progress)) = next else {
+                continue;
+            };
+            let section = format!("tree:{}", plan.champion_id);
+            let mut rec = self.base(
+                Category::Progression,
+                Priority::Low,
+                &["feat", &node.node_id],
+                Some(&plan.champion_id),
+                format!(
+                    "Façanha de {} libera {}",
+                    self.catalog.champion_name(&plan.champion_id),
+                    node.name
+                ),
+                &[&section],
+            );
+            rec.reason = format!(
+                "{text}. Já fez {} de {}.",
+                thousands(progress),
+                thousands(target)
+            );
+            rec.steps = vec![
+                Step::new("Continue caçando: a contagem anda com o jogo aberto ou fechado.")
+                    .entity(&node.node_id),
+            ];
+            rec.effects = vec![Effect {
+                metric: "Façanha".into(),
+                before: Some(progress),
+                after: Some(target),
+                unit: "".into(),
+                evidence: Evidence::Observed,
+            }];
+            rec.confidence = Confidence::High;
+            rec.sources = vec![self.source(
+                &format!("/arvores/{}", plan.champion_id),
+                Some(&node.node_id),
+            )];
+            out.push(rec);
+        }
+    }
+
+    fn craft(&self, out: &mut Vec<Recommendation>) {
+        for option in &self.craft.options {
+            // Blocked refines are listed in the Ornn screen; one summary is enough here.
+            let Some(order) = option.order else { continue };
+            let item = &option.items[0];
+            let champion = option.champion_id.as_deref();
+            let (title, instruction) = match option.kind {
+                CraftKind::Merge => (
+                    format!("Junte 3 {} {}", item.name, option.from),
+                    format!(
+                        "No Ornn, aba Juntar, use as três cópias de {} {}.",
+                        item.name, option.from
+                    ),
+                ),
+                CraftKind::Refine => (
+                    format!("Refine {} de {} até {}", item.name, option.from, option.to),
+                    format!(
+                        "No Ornn, aba Refinar, use Refinar até… {} com limite de {} de ouro.",
+                        option.to,
+                        thousands(option.worst_gold.unwrap_or(option.expected_gold))
+                    ),
+                ),
+                CraftKind::Raise => (
+                    format!("Suba {} para a {}", item.name, option.to),
+                    format!(
+                        "No Ornn, aba Subir de faixa, leve o item para a {}.",
+                        option.to
+                    ),
+                ),
+            };
+            let ids: Vec<&str> = option.items.iter().map(|i| i.id.as_str()).collect();
+            let mut key = vec![option.to.as_str()];
+            key.extend(ids.iter().copied());
+            let mut rec = self.base(
+                Category::Craft,
+                if option.kind == CraftKind::Merge {
+                    Priority::Low
+                } else {
+                    Priority::Medium
+                },
+                &key,
+                champion,
+                title,
+                &["inventory", "account"],
+            );
+            rec.reason = match (option.kind, option.gain) {
+                (CraftKind::Merge, _) => format!(
+                    "Vira um item da letra {} sem gastar ouro. A chance publicada é de {:.0}%.",
+                    option.to,
+                    option.chance * 100.0
+                ),
+                (_, Some(gain)) => format!(
+                    "É o passo {order} do plano: cerca de {} para {} por {} de ouro em média.",
+                    percent(gain),
+                    champion.map_or("o campeão", |c| self.catalog.champion_name(c)),
+                    thousands(option.expected_gold)
+                ),
+                _ => "Cabe no orçamento no pior caso.".into(),
+            };
+            let mut step = Step::new(instruction);
+            step.entity_ids = ids.iter().map(|s| (*s).to_owned()).collect();
+            if order > 1 && option.kind != CraftKind::Merge {
+                step.prerequisites.push(
+                    "Conclua os passos anteriores do Ornn e espere os dados atualizarem.".into(),
+                );
+            }
+            rec.steps = vec![step];
+            if option.expected_gold > 0.0 {
+                rec.costs.push(Cost {
+                    resource_id: "gold".into(),
+                    amount: option.expected_gold,
+                });
+            }
+            if let Some(e) = &option.essence {
+                rec.costs.push(Cost {
+                    resource_id: format!("essence:{}", e.quality),
+                    amount: e.expected,
+                });
+            }
+            rec.effects.push(Effect {
+                metric: "Chance da próxima tentativa".into(),
+                before: None,
+                after: Some(option.chance * 100.0),
+                unit: "%".into(),
+                evidence: Evidence::Estimated,
+            });
+            if let Some(worst) = option.worst_gold.filter(|w| *w > 0.0) {
+                rec.risks
+                    .push(format!("No pior caso, gasta {} de ouro.", thousands(worst)));
+            }
+            rec.risks.extend(option.risks.clone());
+            rec.confidence = Confidence::Medium;
+            rec.sources = vec![self.source("/sistemas/craft", None)];
+            out.push(rec);
+        }
+        if let Some(why) = &self.craft.hold_reason
+            && self.player.account.gold.is_some()
+        {
+            let missing = self.craft.essence.is_none();
+            let mut rec = self.base(
+                Category::Craft,
+                Priority::Low,
+                &["hold"],
+                None,
+                if missing {
+                    "Informe suas essências".into()
+                } else {
+                    "Guarde ouro e essências por enquanto".into()
+                },
+                &["account"],
+            );
+            rec.reason = why.clone();
+            rec.steps = vec![Step::new(if missing {
+                "Abra a aba Materiais da mochila no jogo e digite as quantidades na tela Ornn."
+            } else {
+                "Não refine agora. O plano é refeito quando o ouro ou os itens mudarem."
+            })];
+            rec.sources = vec![self.source("/sistemas/craft", Some("refinar"))];
+            out.push(rec);
+        }
+    }
+
+    fn hunts(&self, out: &mut Vec<Recommendation>) {
+        for plan in self.hunts {
+            let name = self.catalog.champion_name(&plan.champion_id);
+            let Some(current) = plan.zones.iter().find(|z| z.current) else {
+                continue;
+            };
+            let by_gold = self.context.goals.objective_for(&plan.champion_id) == "gold";
+            let measured = |z: &crate::hunt::ZoneOption| {
+                z.observed.as_ref().map(|o| {
+                    if by_gold {
+                        o.gold_per_hour
+                    } else {
+                        o.xp_per_hour
+                    }
+                })
+            };
+            let low = |z: &crate::hunt::ZoneOption| {
+                measured(z).or(if by_gold {
+                    z.estimated_gold
+                } else {
+                    z.estimated_xp
+                }
+                .map(|e| e.0))
+            };
+            let unit = if by_gold { "ouro/h" } else { "XP/h" };
+            let Some(now) = measured(current) else {
+                continue; // nothing observed yet: the hunts screen explains what is missing
+            };
+            let better = plan
+                .zones
+                .iter()
+                .filter(|z| !z.current && z.fit == ZoneFit::Ideal)
+                .filter_map(|z| Some((z, low(z)?)))
+                .filter(|(_, v)| *v >= now * MIN_ZONE_GAIN)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((zone, value)) = better {
+                let observed = zone.observed.is_some();
+                let mut rec = self.base(
+                    Category::Hunt,
+                    if observed {
+                        Priority::High
+                    } else {
+                        Priority::Medium
+                    },
+                    &["zone", &zone.zone_id],
+                    Some(&plan.champion_id),
+                    format!("Leve {name} para {}", zone.name),
+                    &["team"],
+                );
+                rec.reason = format!(
+                    "Hoje: {} {unit} em {}. {}: {} {unit}{}.",
+                    thousands(now),
+                    current.name,
+                    zone.name,
+                    thousands(value),
+                    if observed {
+                        ", medido em sessões suas"
+                    } else {
+                        " ou mais, estimado pelo seu ritmo de abates"
+                    }
+                );
+                rec.steps = vec![Step::new(format!(
+                    "Abra o mapa (M), escolha {} e confirme.",
+                    zone.name
+                ))];
+                rec.effects = vec![Effect {
+                    metric: if by_gold {
+                        "Ouro por hora".into()
+                    } else {
+                        "XP por hora".into()
+                    },
+                    before: Some(now),
+                    after: Some(value),
+                    unit: unit.into(),
+                    evidence: if observed {
+                        Evidence::Observed
+                    } else {
+                        Evidence::Estimated
+                    },
+                }];
+                if let Some(danger) = zone.relative_danger.filter(|d| *d > 1.2) {
+                    rec.risks.push(format!(
+                        "Os monstros batem cerca de {:.1}× mais forte: confira no mapa se a zona é mortal para {name}.",
+                        danger
+                    ).replace('.', ","));
+                }
+                rec.confidence = if observed {
+                    Confidence::Medium
+                } else {
+                    Confidence::Low
+                };
+                rec.sources = vec![self.source("/sistemas/cacada", Some("zona-certa"))];
+                out.push(rec);
+            }
+            if current.fit == ZoneFit::TooEasy {
+                let lost = 1.0 - xp_share(plan.level, current.levels.1);
+                if lost > 0.0 && better.is_none() {
+                    let mut rec = self.base(
+                        Category::Hunt,
+                        Priority::Medium,
+                        &["easy", &current.zone_id],
+                        Some(&plan.champion_id),
+                        format!("{} ficou fácil demais para {name}", current.name),
+                        &["team"],
+                    );
+                    rec.reason =
+                        format!("Acima da faixa da zona, o XP já caiu {:.0}%.", lost * 100.0);
+                    rec.steps = vec![Step::new(
+                        "Teste por alguns minutos a próxima zona marcada como Ideal no mapa.",
+                    )];
+                    rec.confidence = Confidence::High;
+                    rec.sources = vec![self.source("/sistemas/cacada", Some("zona-certa"))];
+                    out.push(rec);
+                }
+            }
+        }
+        // Shared potions: add up every champion with a measured rate.
+        let rates: Vec<f64> = self
+            .hunts
+            .iter()
+            .filter_map(|p| {
+                p.zones
+                    .iter()
+                    .find(|z| z.current)?
+                    .observed
+                    .as_ref()?
+                    .potions_per_hour
+            })
+            .collect();
+        let total: f64 = rates.iter().sum();
+        if total > 0.0 && !self.player.items.is_empty() {
+            let stock = f64::from(self.player.potions());
+            let hours = stock / total;
+            let wanted = self.context.goals.afk_hours.unwrap_or(1.0);
+            if hours < wanted {
+                let mut rec = self.base(
+                    Category::Hunt,
+                    Priority::High,
+                    &["potions"],
+                    None,
+                    format!("Suas poções duram cerca de {hours:.1} h").replace('.', ","),
+                    &["inventory"],
+                );
+                rec.reason =
+                    format!("O time medido gasta {total:.0} poções por hora e restam {stock:.0}.");
+                rec.steps = vec![Step::new(format!(
+                    "Compre pelo menos {:.0} Poções de Vida com o Lojista.",
+                    (total * wanted - stock).ceil()
+                ))];
+                if rates.len() < self.player.team.iter().filter(|m| m.hunting).count() {
+                    rec.risks.push(
+                        "Nem todos os campeões foram medidos: o gasto real pode ser maior.".into(),
+                    );
+                }
+                rec.confidence = Confidence::Medium;
+                rec.sources = vec![self.source("/sistemas/pocoes", None)];
+                out.push(rec);
+            }
+        }
+    }
+
+    fn inventory(&self, out: &mut Vec<Recommendation>) {
+        let selling: Vec<&SortedItem> = self
+            .inventory
+            .iter()
+            .filter(|s| s.destination == Destination::Sell)
+            .collect();
+        let value: f64 = selling.iter().filter_map(|s| s.item.sell_value).sum();
+        if selling.is_empty() || value <= 0.0 {
+            return;
+        }
+        let gear = selling.iter().filter(|s| s.item.is_gear()).count();
+        let mut rec = self.base(
+            Category::Inventory,
+            Priority::Low,
+            &["sell"],
+            None,
+            format!("Venda o que sobra: {} de ouro", thousands(value)),
+            &["inventory"],
+        );
+        rec.reason = format!(
+            "{} sem uso para o time e {} de venda. Trancados, raros e já refinados ficam de fora.",
+            plural(gear, "equipamento", "equipamentos"),
+            plural(selling.len() - gear, "pilha", "pilhas"),
+        );
+        rec.steps = selling
+            .iter()
+            .take(12)
+            .map(|s| Step::new(format!("Venda {}.", s.item.label())).entity(&s.item.id))
+            .collect();
+        if selling.len() > 12 {
+            rec.steps
+                .push(Step::new("Veja a lista completa na tela Inventário."));
+        }
+        rec.risks =
+            vec!["Vender não tem volta. Se pretende montar outro campeão, confira antes.".into()];
+        rec.effects = vec![Effect {
+            metric: "Ouro".into(),
+            before: self.player.account.gold,
+            after: self.player.account.gold.map(|g| g + value),
+            unit: "ouro".into(),
+            evidence: Evidence::Observed,
+        }];
+        rec.sources = vec![self.source("/sistemas/equipamento", Some("itens-de-venda"))];
+        out.push(rec);
+    }
+
+    fn goals(&self, out: &mut Vec<Recommendation>) {
+        for mission in self
+            .player
+            .missions
+            .iter()
+            .filter(|m| !m.claimed && m.target > 0.0 && m.ends_at > self.context.now)
+        {
+            let share = mission.progress / mission.target;
+            let done = share >= 1.0;
+            if share < 0.8 {
+                continue;
+            }
+            let label = mission_label(self.catalog, mission);
+            let mut rec = self.base(
+                Category::Progression,
+                if done { Priority::High } else { Priority::Low },
+                &["mission", &mission.id],
+                None,
+                if done {
+                    format!("Receba a missão: {label}")
+                } else {
+                    format!("Missão quase pronta: {label}")
+                },
+                &["missions"],
+            );
+            rec.reason = format!("Progresso de {:.0}%.", share.min(1.0) * 100.0);
+            rec.steps = vec![Step::new(if done {
+                "Abra o Diário (J) e receba o prêmio."
+            } else {
+                "Continue com essa atividade até completar."
+            })];
+            rec.confidence = Confidence::High;
+            rec.sources = vec![self.source("/sistemas/missoes", None)];
+            out.push(rec);
+        }
+    }
+}
+
+pub fn mission_label(catalog: &Catalog, mission: &crate::state::Mission) -> String {
+    let subject = mission.subject.as_deref().unwrap_or_default();
+    let hours = || format!("{:.0} h", mission.target / 3_600_000.0);
+    match mission.metric.as_str() {
+        "champion" => format!("caçar {} com {}", hours(), catalog.champion_name(subject)),
+        "hunt" => format!("caçar {}", hours()),
+        "kills" => format!("abater {} monstros", thousands(mission.target)),
+        "gear" => format!("achar {} equipamentos", thousands(mission.target)),
+        "refine" => format!("refinar {} vezes", thousands(mission.target)),
+        "melt" => format!("derreter {} itens", thousands(mission.target)),
+        other => format!("{other} {}", thousands(mission.target)),
+    }
+}

@@ -53,7 +53,11 @@ struct Seat<'a> {
 }
 
 fn change(before: f64, after: f64) -> f64 {
-    if before > 0.0 { after / before - 1.0 } else { 0.0 }
+    if before > 0.0 {
+        after / before - 1.0
+    } else {
+        0.0
+    }
 }
 
 /// Greedy global assignment: at each round the most valuable single change across all champions is
@@ -78,7 +82,11 @@ pub fn plan(
             let model = ChampionModel::build(catalog, player, id, target)?;
             Some(Seat {
                 objective: objective.unwrap_or(goals.objective_for(id)).to_owned(),
-                weight: if goals.priority_actors.contains(id) { 1.5 } else { 1.0 },
+                weight: if goals.priority_actors.contains(id) {
+                    1.5
+                } else {
+                    1.0
+                },
                 stats: model.base.clone(),
                 items: player.worn(id).cloned().collect(),
                 id: id.clone(),
@@ -159,7 +167,8 @@ pub fn plan(
 
 fn can_wear(item: &Item, level: u32) -> bool {
     // Bands start at 1; items without a known band are only suggested to whoever already has them.
-    item.band().is_some_and(|band| band <= level) || (item.worn_by.is_some() && item.band().is_none())
+    item.band().is_some_and(|band| band <= level)
+        || (item.worn_by.is_some() && item.band().is_none())
 }
 
 /// Slots the item may take: an empty one, or each legal replacement.
@@ -203,9 +212,13 @@ fn summarize(catalog: &Catalog, player: &Player, seat: Seat) -> GearPlan {
             .iter()
             .position(|r| r.item_id == add.item_id)
             .or_else(|| leaving.iter().position(|r| r.is_boots() == add.is_boots()));
-        let peers = current.iter().filter(|i| i.is_boots() == add.is_boots()).count();
+        let peers = current
+            .iter()
+            .filter(|i| i.is_boots() == add.is_boots())
+            .count();
         let limit = if add.is_boots() { 1 } else { GEAR_SLOTS };
-        let remove = pair.filter(|_| peers >= limit || pair.is_some_and(|p| leaving[p].item_id == add.item_id))
+        let remove = pair
+            .filter(|_| peers >= limit || pair.is_some_and(|p| leaving[p].item_id == add.item_id))
             .map(|i| leaving.remove(i));
         let before = seat.model.evaluate(&stats, &Modifiers::default());
         stats = seat.model.swap(&stats, remove.as_ref(), Some(&add));

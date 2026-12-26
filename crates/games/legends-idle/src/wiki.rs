@@ -133,18 +133,12 @@ fn href_slug<'a>(el: ElementRef<'a>, prefix: &str) -> Option<&'a str> {
 
 fn asset_id(el: ElementRef, folder: &str) -> Option<String> {
     let src = el.value().attr("src")?;
-    Some(
-        src.split(folder)
-            .nth(1)?
-            .split(".png")
-            .next()?
-            .to_owned(),
-    )
+    Some(src.split(folder).nth(1)?.split(".png").next()?.to_owned())
 }
 
 // ---- items ----
 
-fn parse_items(doc: &Html) -> Vec<Item> {
+fn parse_items(doc: &Html) -> Vec<ItemDefinition> {
     let (img, link, stat, family) = (
         sel("img[src*='/static/itens/']"),
         sel("a[href^='/itens/']"),
@@ -195,7 +189,7 @@ fn parse_items(doc: &Html) -> Vec<Item> {
                 _ => other_stats.push(raw),
             }
         }
-        out.push(Item {
+        out.push(ItemDefinition {
             id,
             slug: href_slug(a, "/itens/").unwrap_or_default().to_owned(),
             name: text(a),
@@ -211,7 +205,7 @@ fn parse_items(doc: &Html) -> Vec<Item> {
     out
 }
 
-fn enrich_item(item: &mut Item, doc: &Html, zone_ids: &HashMap<String, String>) {
+fn enrich_item(item: &mut ItemDefinition, doc: &Html, zone_ids: &HashMap<String, String>) {
     // The info box lists passives and actives by name under group headers.
     let (row, cell) = (sel("table.info tr"), sel("th, td"));
     let mut group = String::new();
@@ -372,7 +366,10 @@ fn parse_champion(id: &str, doc: &Html) -> Option<Champion> {
 // ---- talent trees ----
 
 fn parse_feat(raw: &str) -> Feat {
-    let body = raw.trim_start_matches("Façanha:").trim().trim_end_matches('.');
+    let body = raw
+        .trim_start_matches("Façanha:")
+        .trim()
+        .trim_end_matches('.');
     let target = body
         .split_whitespace()
         .filter_map(number)
@@ -527,7 +524,11 @@ fn parse_tree(champion: &str, doc: &Html, item_ids: &HashMap<String, String>) ->
             .collect();
         if nodes.len() == 2 {
             tree.combos.push(TalentCombo {
-                name: li.select(&sel("strong")).next().map(text).unwrap_or_default(),
+                name: li
+                    .select(&sel("strong"))
+                    .next()
+                    .map(text)
+                    .unwrap_or_default(),
                 nodes,
                 text: text(li)
                     .split_once("): ")
@@ -590,7 +591,12 @@ fn parse_zone(slug: &str, doc: &Html, champion_ids: &BTreeSet<String>) -> Option
             continue;
         }
         let head: Vec<String> = el.select(&sel("thead th")).map(text).collect();
-        match head.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        match head
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
             ["Monstro", "Nível", "Vida", ..] => {
                 for tr in el.select(&sel("tbody tr")) {
                     let cells: Vec<String> = tr.select(&sel("td")).map(text).collect();
@@ -654,14 +660,23 @@ fn parse_zone(slug: &str, doc: &Html, champion_ids: &BTreeSet<String>) -> Option
 
 // ---- rules ----
 
-fn parse_rules(craft: &Html, quality: &Html, damage: &Html, names: &HashMap<String, String>) -> CraftRules {
+fn parse_rules(
+    craft: &Html,
+    quality: &Html,
+    damage: &Html,
+    names: &HashMap<String, String>,
+) -> CraftRules {
     let mut rules = CraftRules::default();
     let percent = |raw: &String| number(raw).map(|v| v / 100.0);
     for table in tables(quality) {
         if table.head.first().is_some_and(|h| h == "Letra")
             && table.head.get(1).is_some_and(|h| h == "Atributos")
         {
-            rules.quality = table.rows.iter().filter_map(|r| percent(r.get(1)?)).collect();
+            rules.quality = table
+                .rows
+                .iter()
+                .filter_map(|r| percent(r.get(1)?))
+                .collect();
         }
     }
     for table in tables(craft) {
@@ -683,14 +698,28 @@ fn parse_rules(craft: &Html, quality: &Html, damage: &Html, names: &HashMap<Stri
                 rules.refine_pity = table
                     .rows
                     .iter()
-                    .map(|r| r[1..].iter().filter_map(|c| number(c)).map(|v| v as u32).collect())
+                    .map(|r| {
+                        r[1..]
+                            .iter()
+                            .filter_map(|c| number(c))
+                            .map(|v| v as u32)
+                            .collect()
+                    })
                     .collect();
             }
             "Refino" => {
-                rules.refine_gain = table.rows.iter().filter_map(|r| percent(r.get(1)?)).collect();
+                rules.refine_gain = table
+                    .rows
+                    .iter()
+                    .filter_map(|r| percent(r.get(1)?))
+                    .collect();
             }
             "De" => {
-                rules.merge_chance = table.rows.iter().filter_map(|r| percent(r.get(2)?)).collect();
+                rules.merge_chance = table
+                    .rows
+                    .iter()
+                    .filter_map(|r| percent(r.get(2)?))
+                    .collect();
             }
             "Faixa nova" => {
                 rules.raise_gold = table
@@ -880,16 +909,19 @@ impl KnowledgeProvider for WikiProvider {
             }
         }
         if items.len() < 50 {
-            return Err(GameError::Knowledge("a lista de itens mudou de formato".into()));
+            return Err(GameError::Knowledge(
+                "a lista de itens mudou de formato".into(),
+            ));
         }
 
         for c in &champions {
             let entry = kinds.entry("champion".into()).or_default();
             entry.imported += 1;
-            let modelled = c
-                .abilities
-                .iter()
-                .any(|a| a.damage.iter().any(|d| !d.flat.is_empty() || !d.ad.is_empty()));
+            let modelled = c.abilities.iter().any(|a| {
+                a.damage
+                    .iter()
+                    .any(|d| !d.flat.is_empty() || !d.ad.is_empty())
+            });
             entry.math += u32::from(modelled && c.growth.contains_key("ad"));
             entities.push(entity(
                 "champion",
@@ -963,7 +995,13 @@ impl KnowledgeProvider for WikiProvider {
                 &z.id,
                 &z.name,
                 &format!("/zonas/{}", z.slug),
-                format!("{} níveis {}–{} {}", z.kind, z.levels.0, z.levels.1, monsters.join(" ")),
+                format!(
+                    "{} níveis {}–{} {}",
+                    z.kind,
+                    z.levels.0,
+                    z.levels.1,
+                    monsters.join(" ")
+                ),
                 z,
             ));
         }
@@ -1031,9 +1069,15 @@ mod tests {
         assert_eq!(parse_costs("2 níveis: 40 e 60 pontos"), Some(vec![40, 60]));
         assert_eq!(parse_costs("texto novo"), None);
         let feat = parse_feat("Façanha: Abata 3.000 monstros com Q.");
-        assert_eq!((feat.metric.as_deref(), feat.target), (Some("kill:q"), 3000.0));
+        assert_eq!(
+            (feat.metric.as_deref(), feat.target),
+            (Some("kill:q"), 3000.0)
+        );
         let feat = parse_feat("Façanha: Use W 75.000 vezes.");
-        assert_eq!((feat.metric.as_deref(), feat.target), (Some("cast:w"), 75000.0));
+        assert_eq!(
+            (feat.metric.as_deref(), feat.target),
+            (Some("cast:w"), 75000.0)
+        );
         assert_eq!(parse_feat("Façanha: Dê 900 acertos críticos.").metric, None);
     }
 

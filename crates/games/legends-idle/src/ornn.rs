@@ -205,7 +205,9 @@ pub fn plan(
     let mut order = 0;
     for option in &mut options {
         let conflict = option.items.iter().any(|i| used.contains(&i.id));
-        let bounded = option.worst_gold.filter(|_| option.blockers.is_empty() && !conflict);
+        let bounded = option
+            .worst_gold
+            .filter(|_| option.blockers.is_empty() && !conflict);
         let safe = option.kind != CraftKind::Merge || option.chance >= 1.0;
         let Some(cost) = bounded.filter(|c| safe && *c <= left) else {
             continue;
@@ -274,10 +276,20 @@ fn refine_option(
         let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails)?;
         let next = refined(rules, item, to);
         let gain = if worn {
-            score(before, model.evaluate(&model.swap(&model.base, Some(item), Some(&next)), &Modifiers::default()), &plan.objective)
+            score(
+                before,
+                model.evaluate(
+                    &model.swap(&model.base, Some(item), Some(&next)),
+                    &Modifiers::default(),
+                ),
+                &plan.objective,
+            )
         } else {
             let with = |i: &Item| {
-                model.evaluate(&model.swap(&model.base, None, Some(i)), &Modifiers::default())
+                model.evaluate(
+                    &model.swap(&model.base, None, Some(i)),
+                    &Modifiers::default(),
+                )
             };
             score(with(item), with(&next), &plan.objective)
         };
@@ -310,7 +322,9 @@ fn refine_option(
     match (have, odds.worst_attempts) {
         (None, _) => blockers.push(format!("Informe quantas essências {letter} você tem.")),
         (Some(have), Some(worst)) if have < worst => {
-            blockers.push(format!("Faltam essências {letter}: tem {have}, pode gastar até {worst}."));
+            blockers.push(format!(
+                "Faltam essências {letter}: tem {have}, pode gastar até {worst}."
+            ));
         }
         _ => {}
     }
@@ -379,7 +393,10 @@ fn raise_option(
         .collect();
     let mut blockers = vec![];
     if fodder.len() < needed {
-        let name = catalog.items.get(&item.item_id).map_or(&item.name, |d| &d.name);
+        let name = catalog
+            .items
+            .get(&item.item_id)
+            .map_or(&item.name, |d| &d.name);
         blockers.push(format!(
             "Precisa de {needed} {name} da faixa {target} ou maior; você tem {}.",
             fodder.len()

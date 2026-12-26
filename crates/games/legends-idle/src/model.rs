@@ -139,7 +139,12 @@ impl<'a> ChampionModel<'a> {
                     .collect();
                 stats.insert("attackSpeed".into(), growth("attackSpeed"));
                 for item in player.worn(champion_id) {
-                    add_stats(&mut stats, &effective_stats(item, level), base_attack_speed, 1.0);
+                    add_stats(
+                        &mut stats,
+                        &effective_stats(item, level),
+                        base_attack_speed,
+                        1.0,
+                    );
                 }
                 stats
             },
@@ -162,7 +167,11 @@ impl<'a> ChampionModel<'a> {
                     item: 1.0,
                 }),
             level,
-            base_ad: if derived { growth("ad") } else { get(&base, "baseAd") },
+            base_ad: if derived {
+                growth("ad")
+            } else {
+                get(&base, "baseAd")
+            },
             base,
             base_attack_speed,
             calibration: BTreeMap::new(),
@@ -276,9 +285,7 @@ impl<'a> ChampionModel<'a> {
                     }
                 })
                 .sum();
-            let cd = cooldown
-                * haste
-                * mods.cooldown.get(&ability.slot).copied().unwrap_or(1.0);
+            let cd = cooldown * haste * mods.cooldown.get(&ability.slot).copied().unwrap_or(1.0);
             out.insert(
                 ability.slot.clone(),
                 hit * self.factors.ability / cd.max(0.25) * boost(&ability.slot),

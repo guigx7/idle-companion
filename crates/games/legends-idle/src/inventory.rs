@@ -52,11 +52,7 @@ pub fn reserved(catalog: &Catalog, player: &Player, gear: &[GearPlan]) -> BTreeS
     out
 }
 
-fn target_items<'a>(
-    catalog: &'a Catalog,
-    player: &Player,
-    gear: &[GearPlan],
-) -> BTreeSet<&'a str> {
+fn target_items<'a>(catalog: &'a Catalog, player: &Player, gear: &[GearPlan]) -> BTreeSet<&'a str> {
     let mut out = BTreeSet::new();
     for plan in gear {
         let Some(tree) = catalog.trees.get(&plan.champion_id) else {
@@ -120,7 +116,10 @@ pub fn sort(
             } else if item.worn_by.is_some() {
                 (Destination::Worn, "Em uso.".into())
             } else if item.tier == "junk" {
-                (Destination::Sell, "Item de venda: não tem outro uso.".into())
+                (
+                    Destination::Sell,
+                    "Item de venda: não tem outro uso.".into(),
+                )
             } else if !item.is_gear() {
                 (Destination::Keep, "Consumível.".into())
             } else if item.locked {

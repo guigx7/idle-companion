@@ -117,7 +117,7 @@ pub struct Tree {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
-pub struct Item {
+pub struct ItemDefinition {
     pub id: String,
     pub slug: String,
     pub name: String,
@@ -249,7 +249,7 @@ pub struct Catalog {
     pub version: String,
     pub champions: HashMap<String, Champion>,
     pub trees: HashMap<String, Tree>,
-    pub items: HashMap<String, Item>,
+    pub items: HashMap<String, ItemDefinition>,
     pub zones: Vec<Zone>,
     pub rules: Option<CraftRules>,
 }

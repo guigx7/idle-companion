@@ -190,8 +190,8 @@ pub fn refine_odds(
         }
     }
     let first_target = from + 1;
-    let certain = first_target <= 7
-        && fails >= rules.refine_pity[usize::from(first_target) - 1][quality];
+    let certain =
+        first_target <= 7 && fails >= rules.refine_pity[usize::from(first_target) - 1][quality];
     Some(RefineOdds {
         first_chance: if certain { 1.0 } else { chance(first_target)? },
         expected_attempts: total.0,
@@ -297,7 +297,11 @@ pub(crate) mod tests {
         close(item_stat(&r, "ad", 1.0, 5, 7), 1.4883, 1e-9);
         close(item_stat(&r, "attackSpeed", 1.0, 5, 7), 1.22, 1e-3);
         // Live account, 2026-12-26: dagger C and long sword C.
-        close(item_stat(&r, "attackSpeed", 0.10, 1, 0), 0.09055385138137417, 1e-12);
+        close(
+            item_stat(&r, "attackSpeed", 0.10, 1, 0),
+            0.09055385138137417,
+            1e-12,
+        );
         close(item_stat(&r, "ad", 10.0, 1, 0), 8.2, 1e-12);
     }
 
@@ -352,7 +356,10 @@ pub(crate) mod tests {
         assert_eq!(easy.worst_gold, Some(3750.0));
         // Two failures already: the next one is certain.
         let certain = refine_odds(&r, 0, 0, 1, 2).unwrap();
-        assert_eq!((certain.first_chance, certain.worst_attempts), (1.0, Some(1)));
+        assert_eq!(
+            (certain.first_chance, certain.worst_attempts),
+            (1.0, Some(1))
+        );
         // +7 → +8 may regress, so it costs more than 1/p attempts and has no upper bound.
         let hard = refine_odds(&r, 3, 7, 8, 0).unwrap();
         assert!(hard.expected_attempts > 1.0 / 0.33);

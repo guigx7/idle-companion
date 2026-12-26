@@ -287,7 +287,8 @@ impl Builder<'_> {
 
         let tree = character.get("tree").and_then(de::<TreeState>);
         if tree.is_none() {
-            self.warnings.push("árvore ausente ou em formato novo".into());
+            self.warnings
+                .push("árvore ausente ou em formato novo".into());
         }
         if let Some(stats) = character.get("stats").map(finite_stats) {
             let state = ChampionState {
@@ -363,7 +364,11 @@ impl Builder<'_> {
         {
             // Cumulative counters keyed by start time: a repeated report can never add up twice.
             let mut metrics = BTreeMap::new();
-            for (key, metric) in [("xpGained", "xp"), ("goldGained", "gold"), ("kills", "kills")] {
+            for (key, metric) in [
+                ("xpGained", "xp"),
+                ("goldGained", "gold"),
+                ("kills", "kills"),
+            ] {
                 if let Some(value) = idle.get(key).and_then(Value::as_f64) {
                     metrics.insert(metric.to_owned(), value.max(0.0));
                 }
@@ -437,7 +442,8 @@ pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
             "materials" => b.put(name, &checked::<Materials>(name, value)?, full),
             "inventory" | "bank" => {
                 let mut items = checked::<Vec<Item>>(name, value)?;
-                if items.len() > MAX_ITEMS || items.iter().any(|i| quality_index(&i.quality).is_none())
+                if items.len() > MAX_ITEMS
+                    || items.iter().any(|i| quality_index(&i.quality).is_none())
                 {
                     return Err(invalid(name, "itens inválidos"));
                 }
@@ -492,9 +498,15 @@ impl Player {
     pub fn load(context: &AdvisorContext, catalog: &Catalog) -> Self {
         let section = |name: &str| context.sections.get(name);
         let mut player = Player {
-            account: section("account").and_then(|s| de(&s.data)).unwrap_or_default(),
-            team: section("team").and_then(|s| de(&s.data)).unwrap_or_default(),
-            missions: section("missions").and_then(|s| de(&s.data)).unwrap_or_default(),
+            account: section("account")
+                .and_then(|s| de(&s.data))
+                .unwrap_or_default(),
+            team: section("team")
+                .and_then(|s| de(&s.data))
+                .unwrap_or_default(),
+            missions: section("missions")
+                .and_then(|s| de(&s.data))
+                .unwrap_or_default(),
             materials: section("materials").and_then(|s| de(&s.data)),
             seen: context
                 .sections
@@ -504,8 +516,9 @@ impl Player {
             ..Default::default()
         };
         player.account.open_slots = section("slots").and_then(|s| de(&s.data));
-        let roster: Vec<RosterEntry> =
-            section("roster").and_then(|s| de(&s.data)).unwrap_or_default();
+        let roster: Vec<RosterEntry> = section("roster")
+            .and_then(|s| de(&s.data))
+            .unwrap_or_default();
         player.roster = roster.into_iter().map(|r| (r.id.clone(), r)).collect();
         for (name, value) in &context.sections {
             match name.split_once(':') {
@@ -529,7 +542,10 @@ impl Player {
             }
         }
         for member in &player.team {
-            let state = player.champions.entry(member.champion_id.clone()).or_default();
+            let state = player
+                .champions
+                .entry(member.champion_id.clone())
+                .or_default();
             state.level = state.level.max(member.level);
         }
         player.items = merge_items(context, catalog, &player.roster);
@@ -616,7 +632,8 @@ fn merge_items(
         let listed: BTreeSet<&str> = entry.worn.iter().map(|w| w.id.as_str()).collect();
         if roster_is_newer {
             for item in items.values_mut() {
-                if item.worn_by.as_deref() == Some(&entry.id) && !listed.contains(item.id.as_str()) {
+                if item.worn_by.as_deref() == Some(&entry.id) && !listed.contains(item.id.as_str())
+                {
                     item.worn_by = None;
                     item.location = "bag".into();
                 }

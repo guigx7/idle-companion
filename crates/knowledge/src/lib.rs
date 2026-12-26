@@ -7,7 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-const USER_AGENT: &str = concat!("IdleCompanion/", env!("CARGO_PKG_VERSION"), " (desktop app)");
+const USER_AGENT: &str = concat!(
+    "IdleCompanion/",
+    env!("CARGO_PKG_VERSION"),
+    " (desktop app)"
+);
 const CONCURRENCY: usize = 3;
 const DELAY: Duration = Duration::from_millis(150);
 const MAX_PAGE_BYTES: usize = 3 * 1024 * 1024;
@@ -220,7 +224,8 @@ mod tests {
 
     #[test]
     fn robots_rules_for_all_agents_are_read() {
-        let robots = "User-agent: x\nDisallow: /x\nUser-agent: *\nAllow: /\nDisallow: /private # no";
+        let robots =
+            "User-agent: x\nDisallow: /x\nUser-agent: *\nAllow: /\nDisallow: /private # no";
         assert_eq!(disallowed_paths(robots), ["/private"]);
     }
 

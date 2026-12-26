@@ -26,9 +26,18 @@ type Ranks = BTreeMap<String, u32>;
 #[ts(export)]
 pub enum Blocker {
     MaxRank,
-    Gate { need: u32, have: u32 },
-    Exclusive { chosen: String },
-    Feat { text: String, target: f64, progress: Option<f64> },
+    Gate {
+        need: u32,
+        have: u32,
+    },
+    Exclusive {
+        chosen: String,
+    },
+    Feat {
+        text: String,
+        target: f64,
+        progress: Option<f64>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -116,7 +125,10 @@ pub fn next_cost(
         }
         if matches!(node.kind, NodeKind::Stance | NodeKind::Apex)
             && let Some(other) = tree.nodes.iter().find(|n| {
-                n.path == node.path && n.row == node.row && n.id != node.id && rank(ranks, &n.id) > 0
+                n.path == node.path
+                    && n.row == node.row
+                    && n.id != node.id
+                    && rank(ranks, &n.id) > 0
             })
         {
             return Err(Blocker::Exclusive {
@@ -142,9 +154,17 @@ pub fn next_cost(
 
 /// Applies one unconditional effect sentence, scaled by the share of the talent already paid.
 /// Conditional sentences return `false` and are shown as text only.
-fn apply_effect(sentence: &str, share: f64, stats: &mut Stats, mods: &mut Modifiers, base_as: f64) -> bool {
+fn apply_effect(
+    sentence: &str,
+    share: f64,
+    stats: &mut Stats,
+    mods: &mut Modifiers,
+    base_as: f64,
+) -> bool {
     let sentence = sentence.trim().trim_end_matches('.');
-    if sentence.contains([':', ',']) && !sentence.rsplit(' ').next().is_some_and(|v| v.contains(',')) {
+    if sentence.contains([':', ','])
+        && !sentence.rsplit(' ').next().is_some_and(|v| v.contains(','))
+    {
         return false;
     }
     let Some((label, raw)) = sentence.rsplit_once(' ') else {
@@ -185,7 +205,11 @@ fn apply_effect(sentence: &str, share: f64, stats: &mut Stats, mods: &mut Modifi
             *stats.entry("abilityHaste".into()).or_default() += value;
         }
         ("Dano recebido", true) => {
-            let taken = if mods.damage_taken > 0.0 { mods.damage_taken } else { 1.0 };
+            let taken = if mods.damage_taken > 0.0 {
+                mods.damage_taken
+            } else {
+                1.0
+            };
             mods.damage_taken = taken * (1.0 + value);
         }
         ("Dano com ataques básicos", true) => boost(mods, "attack"),
@@ -263,7 +287,11 @@ impl Search<'_> {
             }
             let on_path = node.path.is_none() || node.path == Some(main);
             value += f64::from(bought)
-                * if on_path { MAIN_PATH_POINT } else { OTHER_PATH_POINT };
+                * if on_path {
+                    MAIN_PATH_POINT
+                } else {
+                    OTHER_PATH_POINT
+                };
             if on_path && node.kind != NodeKind::Talent && rank(self.owned, &node.id) == 0 {
                 value += KEY_NODE;
             }
@@ -420,7 +448,9 @@ pub fn plan(
         .iter()
         .filter(|n| n.path == Some(main) && n.kind != NodeKind::Talent)
         .filter_map(|n| match next_cost(tree, &ranks, &owned.feats, n) {
-            Err(blocker @ (Blocker::Feat { .. } | Blocker::Gate { .. })) if rank(&ranks, &n.id) == 0 => {
+            Err(blocker @ (Blocker::Feat { .. } | Blocker::Gate { .. }))
+                if rank(&ranks, &n.id) == 0 =>
+            {
                 Some(BlockedNode {
                     node_id: n.id.clone(),
                     name: n.name.clone(),

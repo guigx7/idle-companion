@@ -157,7 +157,12 @@ pub fn observe<'a>(
     Some(rate)
 }
 
-pub fn plan(context: &AdvisorContext, catalog: &Catalog, player: &Player, champion: &str) -> HuntPlan {
+pub fn plan(
+    context: &AdvisorContext,
+    catalog: &Catalog,
+    player: &Player,
+    champion: &str,
+) -> HuntPlan {
     let level = player.level(champion).max(1);
     let member = player.team.iter().find(|m| m.champion_id == champion);
     let current = member
@@ -201,25 +206,28 @@ pub fn plan(context: &AdvisorContext, catalog: &Catalog, player: &Player, champi
                 ZoneFit::TooEasy
             };
             let observed = seen(&z.id);
-            let estimate = reference.as_ref().filter(|(r, _)| r.id != z.id && observed.is_none() && fit != ZoneFit::Locked).and_then(|(r, rate)| {
-                let (xp, gold) = per_kill?;
-                let (ref_xp, ref_gold) = yields(r)?;
-                if rate.kills_per_hour <= 0.0 || ref_xp <= 0.0 || ref_gold <= 0.0 {
-                    return None;
-                }
-                // Two physical bounds: either travel dominates (same kill rate) or fighting does
-                // (kill rate falls with monster toughness).
-                let ratio = toughness(r, level) / toughness(z, level).max(1e-9);
-                let bounds = (ratio.min(1.0), ratio.max(1.0));
-                let scale = |total: f64, own: f64, reference: f64| {
-                    let rate = total * own / reference;
-                    (rate * bounds.0, rate * bounds.1)
-                };
-                Some((
-                    scale(rate.xp_per_hour, xp, ref_xp),
-                    scale(rate.gold_per_hour, gold, ref_gold),
-                ))
-            });
+            let estimate = reference
+                .as_ref()
+                .filter(|(r, _)| r.id != z.id && observed.is_none() && fit != ZoneFit::Locked)
+                .and_then(|(r, rate)| {
+                    let (xp, gold) = per_kill?;
+                    let (ref_xp, ref_gold) = yields(r)?;
+                    if rate.kills_per_hour <= 0.0 || ref_xp <= 0.0 || ref_gold <= 0.0 {
+                        return None;
+                    }
+                    // Two physical bounds: either travel dominates (same kill rate) or fighting does
+                    // (kill rate falls with monster toughness).
+                    let ratio = toughness(r, level) / toughness(z, level).max(1e-9);
+                    let bounds = (ratio.min(1.0), ratio.max(1.0));
+                    let scale = |total: f64, own: f64, reference: f64| {
+                        let rate = total * own / reference;
+                        (rate * bounds.0, rate * bounds.1)
+                    };
+                    Some((
+                        scale(rate.xp_per_hour, xp, ref_xp),
+                        scale(rate.gold_per_hour, gold, ref_gold),
+                    ))
+                });
             ZoneOption {
                 zone_id: z.id.clone(),
                 name: z.name.clone(),

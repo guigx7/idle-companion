@@ -1,0 +1,641 @@
+//! End-to-end advisor tests over synthetic data. The ruleset below is invented except for the
+//! published craft tables; no wiki content is embedded.
+
+use crate::catalog::*;
+use crate::state::*;
+use crate::talents::{self, Blocker, next_cost};
+use crate::{GAME_ID, LegendsIdle, analyse, formulas};
+use idle_core::*;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+const NOW: Millis = 1_800_000_000_000;
+
+fn node(
+    id: &str,
+    path: Option<usize>,
+    row: u32,
+    kind: NodeKind,
+    gate: u32,
+    costs: Vec<u32>,
+    effect: &str,
+) -> TalentNode {
+    TalentNode {
+        id: id.into(),
+        name: format!("Talento {id}"),
+        skill: "Passiva".into(),
+        path,
+        row,
+        kind,
+        gate,
+        costs,
+        effects: vec![effect.into()],
+        feat: None,
+        synergies: vec![],
+    }
+}
+
+fn tree(champion: &str) -> Tree {
+    let mut nodes = vec![node(
+        "root",
+        None,
+        0,
+        NodeKind::Talent,
+        0,
+        vec![1; 10],
+        "Ao acertar: brilha.",
+    )];
+    for (p, prefix) in ["x", "y", "z"].iter().enumerate() {
+        let n = |i: u32| format!("{prefix}{i}");
+        let path = Some(p);
+        nodes.push(node(
+            &n(1),
+            path,
+            1,
+            NodeKind::Talent,
+            0,
+            vec![1; 6],
+            "Dano de ataque +6%.",
+        ));
+        nodes.push(node(
+            &n(2),
+            path,
+            1,
+            NodeKind::Talent,
+            0,
+            vec![1; 6],
+            "Vida máxima +8%.",
+        ));
+        nodes.push(node(
+            &n(3),
+            path,
+            2,
+            NodeKind::Talent,
+            6,
+            vec![1; 6],
+            "Dano com Q +10%.",
+        ));
+        let mut technique = node(
+            &n(5),
+            path,
+            3,
+            NodeKind::Technique,
+            14,
+            vec![4; 3],
+            "Ao usar Q: acontece algo.",
+        );
+        technique.feat = Some(Feat {
+            text: "Abata 3.000 monstros com Q".into(),
+            metric: Some("kill:q".into()),
+            target: 3000.0,
+        });
+        nodes.push(technique);
+        nodes.push(node(
+            &n(8),
+            path,
+            5,
+            NodeKind::Stance,
+            12,
+            vec![7; 3],
+            "Todo dano +9%.",
+        ));
+        nodes.push(node(
+            &n(9),
+            path,
+            5,
+            NodeKind::Stance,
+            12,
+            vec![7; 3],
+            "Dano recebido −9%.",
+        ));
+    }
+    Tree {
+        champion: champion.into(),
+        paths: ["Lâmina", "Vento", "Muralha"]
+            .iter()
+            .map(|name| TalentPath {
+                name: (*name).into(),
+                summary: "Sintético".into(),
+                items: vec!["infinity-edge".into()],
+            })
+            .collect(),
+        nodes,
+        combos: vec![],
+    }
+}
+
+fn champion(id: &str) -> Champion {
+    let line = |a: f64, b: f64| vec![(1, a), (20, b), (100, b * 1.05), (500, b * 1.1)];
+    Champion {
+        id: id.into(),
+        name: id.to_uppercase(),
+        growth: BTreeMap::from([
+            ("ad".into(), line(60.0, 170.0)),
+            ("hp".into(), line(600.0, 1700.0)),
+            ("armor".into(), line(30.0, 55.0)),
+            ("mr".into(), line(30.0, 42.0)),
+            ("attackSpeed".into(), line(0.65, 0.75)),
+            ("critDamage".into(), line(1.9, 1.9)),
+        ]),
+        abilities: vec![Ability {
+            slot: "q".into(),
+            cooldown: vec![4.0],
+            damage: vec![DamagePart {
+                kind: "physical".into(),
+                flat: vec![20.0, 45.0],
+                ad: vec![1.0],
+                ..Default::default()
+            }],
+        }],
+        ..Default::default()
+    }
+}
+
+fn zone(id: &str, levels: (u32, u32), opens_at: u32, xp: f64, hp: f64) -> Zone {
+    Zone {
+        id: id.into(),
+        slug: id.into(),
+        name: format!("Zona {id}"),
+        kind: "Rota".into(),
+        levels,
+        opens_at,
+        monsters: vec![ZoneMonster {
+            name: "Tropa".into(),
+            health: (hp, hp * 2.0),
+            damage: (5.0, 10.0),
+            armor: 10.0,
+            ..Default::default()
+        }],
+        kills_per_item: Some((50.0, 60.0)),
+        yields: ["yone", "yasuo"]
+            .iter()
+            .map(|c| {
+                (
+                    (*c).into(),
+                    ZoneYield {
+                        xp: (xp, xp * 2.0),
+                        gold: (xp / 8.0, xp / 4.0),
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+fn knowledge() -> Arc<KnowledgeSet> {
+    fn entity<T: serde::Serialize>(kind: &str, id: &str, data: &T) -> KnowledgeEntity {
+        KnowledgeEntity {
+            kind: kind.into(),
+            id: id.into(),
+            name: id.into(),
+            url: "https://example.test".into(),
+            search_text: String::new(),
+            data: serde_json::to_value(data).unwrap(),
+        }
+    }
+    let mut entities = vec![entity("rules", "craft", &formulas::tests::rules())];
+    for id in ["yone", "yasuo"] {
+        entities.push(entity("champion", id, &champion(id)));
+        entities.push(entity("tree", id, &tree(id)));
+    }
+    for z in [
+        zone("bottom-lane", (1, 25), 1, 80.0, 900.0),
+        zone("mid-lane", (15, 45), 13, 170.0, 2200.0),
+        zone("blue-krugs", (30, 65), 26, 400.0, 6000.0),
+    ] {
+        entities.push(entity("zone", &z.id, &z));
+    }
+    for (id, tier, special) in [
+        ("dagger", "basic", false),
+        ("long-sword", "basic", false),
+        ("pickaxe", "basic", false),
+        ("boots", "boots", false),
+        ("berserkers-greaves", "boots", false),
+        ("serrated-dirk", "epic", true),
+        ("noonquiver", "epic", false),
+        ("giants-belt", "epic", false),
+        ("chain-vest", "epic", false),
+        ("negatron-cloak", "epic", false),
+        ("infinity-edge", "legendary", true),
+        ("amplifying-tome", "basic", false),
+        ("ruby-crystal", "basic", false),
+    ] {
+        entities.push(entity(
+            "item",
+            id,
+            &ItemDefinition {
+                id: id.into(),
+                name: id.into(),
+                tier: tier.into(),
+                first_band: 1,
+                special: if special {
+                    vec!["Efeito".into()]
+                } else {
+                    vec![]
+                },
+                stats: Stats::from([("ad".into(), 10.0)]),
+                zones: vec!["blue-krugs".into()],
+                ..Default::default()
+            },
+        ));
+    }
+    Arc::new(KnowledgeSet {
+        version: "test".into(),
+        collected_at: NOW,
+        entities,
+    })
+}
+
+/// Applies snapshots the way storage does: newest section wins.
+fn context(snapshots: &[RawSnapshot]) -> AdvisorContext {
+    let mut sections: BTreeMap<String, Section> = BTreeMap::new();
+    let mut sessions = vec![];
+    for raw in snapshots {
+        let normalized = LegendsIdle::default().validate_snapshot(raw).unwrap();
+        for (name, section) in normalized.sections {
+            if sections
+                .get(&name)
+                .is_none_or(|s| s.observed_at <= section.observed_at)
+            {
+                sections.insert(name, section);
+            }
+        }
+        sessions.extend(normalized.sessions);
+    }
+    AdvisorContext {
+        profile_id: "p".into(),
+        snapshot_id: "s".into(),
+        sections,
+        sessions,
+        goals: Goals {
+            objective: "xp".into(),
+            ..Default::default()
+        },
+        knowledge: knowledge(),
+        now: NOW,
+    }
+}
+
+fn demo() -> AdvisorContext {
+    context(&LegendsIdle::default().demo_snapshots(NOW))
+}
+
+fn load(context: &AdvisorContext) -> (Catalog, Player) {
+    let catalog = Catalog::load(&context.knowledge);
+    let player = Player::load(context, &catalog);
+    (catalog, player)
+}
+
+fn raw(sections: Value) -> RawSnapshot {
+    serde_json::from_value(json!({
+        "gameId": GAME_ID, "schemaVersion": 1, "accountKey": "k", "eventId": "e",
+        "capturedAt": NOW, "source": "live", "sections": sections
+    }))
+    .unwrap()
+}
+
+#[test]
+fn demo_account_is_fully_understood_and_marked() {
+    let snapshots = LegendsIdle::default().demo_snapshots(NOW);
+    assert_eq!(snapshots.len(), 3);
+    for s in &snapshots {
+        assert_eq!(s.source, DataSource::Demo);
+        assert!(
+            LegendsIdle::default()
+                .validate_snapshot(s)
+                .unwrap()
+                .warnings
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn no_item_is_promised_twice_and_slots_are_respected() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let analysis = analyse(&ctx, &catalog, &player);
+    assert_eq!(analysis.gear.len(), 2);
+    let mut seen = BTreeSet::new();
+    for plan in &analysis.gear {
+        assert!(
+            !plan.swaps.is_empty(),
+            "{} should improve",
+            plan.champion_id
+        );
+        assert!(plan.proposed.iter().filter(|i| !i.is_boots()).count() <= 6);
+        assert!(plan.proposed.iter().filter(|i| i.is_boots()).count() <= 1);
+        let mut definitions = BTreeSet::new();
+        for item in &plan.proposed {
+            assert!(seen.insert(item.id.clone()), "{} promised twice", item.id);
+            assert!(definitions.insert(item.item_id.clone()), "two copies worn");
+            assert!(
+                player.items.iter().any(|i| i.id == item.id),
+                "invented item"
+            );
+            assert!(item.band().is_none_or(|b| b <= plan.level));
+        }
+    }
+    // Band 50 legendary: owned, but level 18 cannot wear it.
+    assert!(!seen.iter().any(|id| {
+        player
+            .items
+            .iter()
+            .any(|i| &i.id == id && i.item_id == "infinity-edge")
+    }));
+}
+
+#[test]
+fn craft_never_uses_reserved_or_protected_items_nor_exceeds_the_budget() {
+    let mut ctx = demo();
+    ctx.goals.reserves.insert("gold".into(), 80_000.0);
+    ctx.sections.insert(
+        "materials".into(),
+        Section {
+            observed_at: NOW,
+            source: DataSource::Manual,
+            completeness: Completeness::Complete,
+            data: json!({ "essence": { "C": 4, "B": 3 } }),
+        },
+    );
+    let (catalog, player) = load(&ctx);
+    let analysis = analyse(&ctx, &catalog, &player);
+    let plan = &analysis.craft;
+    assert_eq!(plan.spendable, 12_000.0);
+    let worn: BTreeSet<&str> = analysis
+        .gear
+        .iter()
+        .flat_map(|g| g.proposed.iter().map(|i| i.id.as_str()))
+        .collect();
+    let (mut gold, mut essence, mut used) = (0.0, BTreeMap::<String, u32>::new(), BTreeSet::new());
+    for option in plan.options.iter().filter(|o| o.order.is_some()) {
+        gold += option
+            .worst_gold
+            .expect("planned steps have a known worst case");
+        if let Some(e) = &option.essence {
+            *essence.entry(e.quality.clone()).or_default() += e.worst.unwrap();
+        }
+        for item in &option.items {
+            assert!(used.insert(item.id.clone()), "item used by two operations");
+            if option.kind == crate::ornn::CraftKind::Merge {
+                assert!(!item.locked && item.worn_by.is_none() && !worn.contains(item.id.as_str()));
+            }
+        }
+    }
+    assert!(gold <= plan.spendable);
+    assert!(essence.get("C").copied().unwrap_or(0) <= 4);
+    assert!(essence.get("B").copied().unwrap_or(0) <= 3);
+    let refining = plan
+        .options
+        .iter()
+        .filter(|o| o.kind == crate::ornn::CraftKind::Refine)
+        .count();
+    assert!(refining > 0);
+}
+
+#[test]
+fn unknown_essence_blocks_refining_instead_of_guessing() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let plan = analyse(&ctx, &catalog, &player).craft;
+    for option in plan
+        .options
+        .iter()
+        .filter(|o| o.kind == crate::ornn::CraftKind::Refine)
+    {
+        assert!(option.order.is_none());
+        assert!(!option.blockers.is_empty());
+    }
+}
+
+#[test]
+fn protected_items_are_never_discarded() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    use crate::inventory::Destination::*;
+    for sorted in analyse(&ctx, &catalog, &player).inventory {
+        let i = &sorted.item;
+        if i.is_gear()
+            && (i.locked
+                || i.tier == "legendary"
+                || i.quality_index() >= 3
+                || i.refine > 0
+                || i.worn_by.is_some())
+        {
+            assert!(
+                !matches!(sorted.destination, Sell | Melt | Merge),
+                "{} discarded",
+                i.label()
+            );
+        }
+    }
+}
+
+#[test]
+fn talent_plans_are_always_legal() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let tree = &catalog.trees["yone"];
+    let state = player.champions["yone"].tree.clone().unwrap();
+    for horizon in [0, 5, 10, 25] {
+        for path in [None, Some(0), Some(1), Some(2)] {
+            let plan = talents::plan(&catalog, &player, &ctx.goals, "yone", horizon, path).unwrap();
+            let mut ranks = state.ranks.clone();
+            let mut spent = state.spent;
+            for step in &plan.steps {
+                let node = tree.nodes.iter().find(|n| n.id == step.node_id).unwrap();
+                for _ in step.from_rank..step.to_rank {
+                    spent += next_cost(tree, &ranks, &state.feats, node).expect("illegal purchase");
+                    *ranks.entry(node.id.clone()).or_default() += 1;
+                }
+                assert_eq!(spent, step.total_after);
+                assert!(!step.affordable_now || spent <= state.budget);
+                assert!(formulas::talent_points(step.at_level) >= spent);
+            }
+            assert!(spent <= state.budget + horizon);
+            assert!(!plan.steps.is_empty());
+        }
+    }
+}
+
+#[test]
+fn talent_blockers_are_specific() {
+    let tree = tree("yone");
+    let find = |id: &str| tree.nodes.iter().find(|n| n.id == id).unwrap();
+    let ranks = |list: &[(&str, u32)]| {
+        list.iter()
+            .map(|(k, v)| ((*k).to_owned(), *v))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let none = BTreeMap::new();
+    assert_eq!(
+        next_cost(&tree, &ranks(&[("x1", 6)]), &none, find("x1")),
+        Err(Blocker::MaxRank)
+    );
+    assert_eq!(
+        next_cost(&tree, &ranks(&[("x1", 5)]), &none, find("x3")),
+        Err(Blocker::Gate { need: 6, have: 5 })
+    );
+    // Points in another path do not open the row.
+    assert_eq!(
+        next_cost(&tree, &ranks(&[("y1", 6)]), &none, find("x3")),
+        Err(Blocker::Gate { need: 6, have: 0 })
+    );
+    let full = ranks(&[("x1", 6), ("x2", 6), ("x3", 6), ("x8", 1)]);
+    assert!(matches!(
+        next_cost(&tree, &full, &none, find("x9")),
+        Err(Blocker::Exclusive { .. })
+    ));
+    // An unseen counter blocks: it is not assumed to be complete.
+    assert!(matches!(
+        next_cost(&tree, &full, &none, find("x5")),
+        Err(Blocker::Feat { progress: None, .. })
+    ));
+    let feats = BTreeMap::from([("kill:q".to_owned(), 3000.0)]);
+    assert_eq!(next_cost(&tree, &full, &feats, find("x5")), Ok(4));
+}
+
+#[test]
+fn hunts_keep_observed_and_estimated_apart() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let plan = crate::hunt::plan(&ctx, &catalog, &player, "yone");
+    let zone = |id: &str| plan.zones.iter().find(|z| z.zone_id == id).unwrap();
+    let here = zone("mid-lane");
+    assert!(here.current && here.observed.is_some() && here.estimated_xp.is_none());
+    let locked = zone("blue-krugs");
+    assert_eq!(locked.fit, crate::hunt::ZoneFit::Locked);
+    assert!(locked.observed.is_none() && locked.estimated_xp.is_none());
+    // Yasuo was never measured: nothing is estimated for him.
+    let other = crate::hunt::plan(&ctx, &catalog, &player, "yasuo");
+    assert!(
+        other
+            .zones
+            .iter()
+            .all(|z| z.observed.is_none() && z.estimated_xp.is_none())
+    );
+}
+
+#[test]
+fn recommendations_follow_the_contract_and_react_to_changes() {
+    let game = LegendsIdle::default();
+    let mut ctx = demo();
+    let recs = game.recommend(&ctx).unwrap();
+    let ids: BTreeSet<_> = recs.iter().map(|r| r.id.clone()).collect();
+    assert_eq!(ids.len(), recs.len(), "duplicated ids");
+    for category in [
+        Category::Gear,
+        Category::Talent,
+        Category::Hunt,
+        Category::Inventory,
+        Category::Progression,
+    ] {
+        assert!(
+            recs.iter().any(|r| r.category == category),
+            "missing {category:?}"
+        );
+    }
+    for r in &recs {
+        assert!(
+            !r.steps.is_empty() && !r.reason.is_empty() && !r.sources.is_empty(),
+            "{}",
+            r.title
+        );
+        assert!(
+            r.data_observed_at > 0,
+            "{} has no observation time",
+            r.title
+        );
+    }
+    let idle = recs.iter().find(|r| r.title.contains("parado")).unwrap();
+    assert_eq!(
+        (idle.priority, idle.champion_ids.as_slice()),
+        (Priority::Critical, ["yasuo".to_owned()].as_slice())
+    );
+
+    ctx.goals.objective = "afk".into();
+    let afk = game.recommend(&ctx).unwrap();
+    assert_ne!(
+        recs.iter().map(|r| &r.reason).collect::<Vec<_>>(),
+        afk.iter().map(|r| &r.reason).collect::<Vec<_>>()
+    );
+    ctx.now += 3 * 86_400_000;
+    let stale = game.recommend(&ctx).unwrap();
+    assert!(stale.iter().all(|r| r.confidence <= Confidence::Low));
+}
+
+#[test]
+fn works_with_nothing_but_partial_data() {
+    let mut ctx = context(&[raw(
+        json!({ "champions": { "champions": [{ "id": "yone", "level": 3, "power": 10, "worn": [] }] } }),
+    )]);
+    LegendsIdle::default().recommend(&ctx).unwrap();
+    ctx.knowledge = Arc::new(KnowledgeSet::default());
+    let game = LegendsIdle::default();
+    game.recommend(&ctx).unwrap();
+    for view in ["overview", "inventory", "ornn", "hunts"] {
+        game.view(view, &ctx, &Value::Null).unwrap();
+    }
+    game.view("build", &ctx, &json!({ "championId": "yone" }))
+        .unwrap();
+    assert!(game.coverage(&ctx).iter().any(|f| !f.available));
+}
+
+#[test]
+fn hostile_snapshots_are_rejected_or_contained() {
+    let game = LegendsIdle::default();
+    for bad in [
+        json!({ "me": {} }),
+        json!({ "me": { "character": { "championId": "../x", "level": 1 } } }),
+        json!({ "me": { "character": { "championId": "yone", "level": -1 } } }),
+        json!({ "champions": "nope" }),
+        json!({ "bank": [{ "id": "1", "quality": "Z" }] }),
+        json!({ "other": 1 }),
+    ] {
+        assert!(game.validate_snapshot(&raw(bad.clone())).is_err(), "{bad}");
+    }
+    let mut wrong = raw(json!({ "champions": [] }));
+    wrong.schema_version = 9;
+    assert!(matches!(
+        game.validate_snapshot(&wrong),
+        Err(GameError::UnsupportedSchema { .. })
+    ));
+
+    // Malformed entries degrade the section instead of losing it.
+    let ok = game
+        .validate_snapshot(&raw(json!({ "me": { "character": {
+            "championId": "yone", "level": 5, "gold": 10,
+            "inventory": [{ "id": "a", "itemId": "x", "tier": "basic", "quality": "C" }, { "id": 7 }]
+        } } })))
+        .unwrap();
+    assert_eq!(ok.sections["inventory"].completeness, Completeness::Partial);
+    assert!(!ok.warnings.is_empty());
+}
+
+#[test]
+fn newer_ownership_wins_between_sections() {
+    let item = |id: &str, equipped: bool| json!({ "id": id, "itemId": "dagger", "tier": "basic", "quality": "C", "equipped": equipped, "stats": {} });
+    let mut old = raw(
+        json!({ "me": { "character": { "championId": "yone", "level": 5, "inventory": [item("a", true), item("b", false)] } } }),
+    );
+    old.captured_at = NOW - 1000;
+    let new = raw(json!({ "champions": [
+        { "id": "yone", "level": 5, "worn": [] },
+        { "id": "yasuo", "level": 5, "worn": [{ "id": "b", "itemId": "dagger", "quality": "C", "refine": 2 }] }
+    ] }));
+    let ctx = context(&[old, new]);
+    let (_, player) = load(&ctx);
+    let owner = |id: &str| {
+        player
+            .items
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .worn_by
+            .clone()
+    };
+    assert_eq!(player.items.len(), 2);
+    assert_eq!(owner("a"), None);
+    assert_eq!(owner("b").as_deref(), Some("yasuo"));
+}

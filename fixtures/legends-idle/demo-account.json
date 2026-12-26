@@ -1,0 +1,669 @@
+[
+ {
+  "gameId": "legends-idle",
+  "schemaVersion": 1,
+  "accountKey": "demo-account",
+  "displayName": "Demonstração",
+  "eventId": "demo-1",
+  "capturedAt": -93600000,
+  "source": "demo",
+  "sections": {
+   "claim": {
+    "character": {
+     "name": "Conta de demonstração",
+     "championId": "yone",
+     "level": 18,
+     "xp": 21000,
+     "xpToLevel": 56588,
+     "gold": 92000,
+     "hp": 1500,
+     "maxHp": 1560,
+     "power": 640,
+     "bagUsed": 12,
+     "bagSize": 61,
+     "tree": {
+      "version": 2,
+      "mode": "pve",
+      "ranks": {
+       "root": 1,
+       "x1": 6,
+       "x2": 4
+      },
+      "revision": 1,
+      "pending": false,
+      "budget": 18,
+      "spent": 11,
+      "feats": {
+       "kill:q": 412,
+       "cast:q": 1500,
+       "kill": 1300,
+       "kill:attack": 700,
+       "boss": 3,
+       "hold": 900
+      }
+     }
+    },
+    "team": [
+     {
+      "championId": "yone",
+      "slot": 1,
+      "level": 18,
+      "xp": 21000,
+      "xpToLevel": 56588,
+      "hp": 1500,
+      "maxHp": 1560,
+      "zoneId": "mid-lane",
+      "lastZone": "mid-lane",
+      "hunting": true,
+      "focused": true,
+      "deadUntil": 0,
+      "restUntil": null,
+      "ended": null,
+      "bagFull": false,
+      "treePending": false
+     },
+     {
+      "championId": "yasuo",
+      "slot": 2,
+      "level": 18,
+      "xp": 4000,
+      "xpToLevel": 56588,
+      "hp": 900,
+      "maxHp": 1600,
+      "zoneId": null,
+      "lastZone": "mid-lane",
+      "hunting": false,
+      "focused": false,
+      "deadUntil": 0,
+      "restUntil": null,
+      "ended": null,
+      "bagFull": false,
+      "treePending": false
+     }
+    ],
+    "openSlots": 2,
+    "idle": {
+     "startedAt": -100800000,
+     "settledUntil": -93600000,
+     "zoneId": "bottom-lane",
+     "xpGained": 310000,
+     "goldGained": 42000,
+     "kills": 3900
+    },
+    "sessionPotions": 8,
+    "telemetry": {
+     "dealt": {
+      "attack|physical": 310000,
+      "q|physical": 420000,
+      "w|magic": 40000,
+      "r|physical": 60000
+     },
+     "taken": {
+      "melee-creep|physical": 21000,
+      "caster-creep|magic": 14000
+     }
+    }
+   }
+  }
+ },
+ {
+  "gameId": "legends-idle",
+  "schemaVersion": 1,
+  "accountKey": "demo-account",
+  "displayName": "Demonstração",
+  "eventId": "demo-2",
+  "capturedAt": -300000,
+  "source": "demo",
+  "sections": {
+   "me": {
+    "character": {
+     "name": "Conta de demonstração",
+     "championId": "yone",
+     "level": 18,
+     "xp": 21000,
+     "xpToLevel": 56588,
+     "gold": 92000,
+     "hp": 1500,
+     "maxHp": 1560,
+     "power": 640,
+     "bagUsed": 12,
+     "bagSize": 61,
+     "stats": {
+      "maxHp": 1560,
+      "baseAd": 162,
+      "ad": 205,
+      "ap": 0,
+      "armor": 54,
+      "mr": 42,
+      "attackSpeed": 0.83,
+      "critChance": 0,
+      "critDamage": 1.9,
+      "abilityHaste": 0,
+      "lethality": 0,
+      "armorPenPct": 0,
+      "lifeSteal": 0,
+      "omnivamp": 0,
+      "moveSpeed": 3.7
+     },
+     "tree": {
+      "version": 2,
+      "mode": "pve",
+      "ranks": {
+       "root": 1,
+       "x1": 6,
+       "x2": 4
+      },
+      "revision": 1,
+      "pending": false,
+      "budget": 18,
+      "spent": 11,
+      "feats": {
+       "kill:q": 412,
+       "cast:q": 1500,
+       "kill": 1300,
+       "kill:attack": 700,
+       "boss": 3,
+       "hold": 900
+      }
+     },
+     "inventory": [
+      {
+       "id": "demo-item-001",
+       "itemId": "dagger",
+       "name": "Adaga",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "attackSpeed": 0.0906
+       },
+       "sellValue": 175,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": true,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-002",
+       "itemId": "long-sword",
+       "name": "Espada Longa",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ad": 9.1
+       },
+       "sellValue": 250,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": true,
+       "quality": "B"
+      },
+      {
+       "id": "demo-item-003",
+       "itemId": "pickaxe",
+       "name": "Picareta",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ad": 20.5
+       },
+       "sellValue": 612,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": true,
+       "quality": "C",
+       "refineFails": 1
+      },
+      {
+       "id": "demo-item-004",
+       "itemId": "boots",
+       "name": "Botas",
+       "tier": "boots",
+       "slot": "boots",
+       "stats": {
+        "moveSpeed": 22.6
+       },
+       "sellValue": 200,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": true,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-005",
+       "itemId": "long-sword",
+       "name": "Espada Longa",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ad": 8.2
+       },
+       "sellValue": 245,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-006",
+       "itemId": "long-sword",
+       "name": "Espada Longa",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ad": 8.2
+       },
+       "sellValue": 245,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-007",
+       "itemId": "long-sword",
+       "name": "Espada Longa",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ad": 8.2
+       },
+       "sellValue": 245,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-008",
+       "itemId": "serrated-dirk",
+       "name": "Punhal Serrilhado",
+       "tier": "epic",
+       "slot": "gear",
+       "stats": {
+        "ad": 18.2,
+        "lethality": 9.1
+       },
+       "sellValue": 1400,
+       "band": {
+        "born": 20,
+        "raised": 20
+       },
+       "equipped": false,
+       "quality": "B"
+      },
+      {
+       "id": "demo-item-009",
+       "itemId": "noonquiver",
+       "name": "Aljava Vespertina",
+       "tier": "epic",
+       "slot": "gear",
+       "stats": {
+        "ad": 15,
+        "critChance": 0.2
+       },
+       "sellValue": 1700,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "A"
+      },
+      {
+       "id": "demo-item-010",
+       "itemId": "giants-belt",
+       "name": "Cinto do Gigante",
+       "tier": "epic",
+       "slot": "gear",
+       "stats": {
+        "hp": 287
+       },
+       "sellValue": 1100,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-011",
+       "itemId": "chain-vest",
+       "name": "Cota de Malha",
+       "tier": "epic",
+       "slot": "gear",
+       "stats": {
+        "armor": 36.4
+       },
+       "sellValue": 1000,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "B"
+      },
+      {
+       "id": "demo-item-012",
+       "itemId": "negatron-cloak",
+       "name": "Capa Negatron",
+       "tier": "epic",
+       "slot": "gear",
+       "stats": {
+        "mr": 45
+       },
+       "sellValue": 1500,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "A",
+       "locked": true
+      },
+      {
+       "id": "demo-item-013",
+       "itemId": "berserkers-greaves",
+       "name": "Grevas do Berserker",
+       "tier": "boots",
+       "slot": "boots",
+       "stats": {
+        "attackSpeed": 0.25,
+        "moveSpeed": 45
+       },
+       "sellValue": 2300,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "A"
+      },
+      {
+       "id": "demo-item-014",
+       "itemId": "infinity-edge",
+       "name": "Gume do Infinito",
+       "tier": "legendary",
+       "slot": "gear",
+       "stats": {
+        "ad": 61.5,
+        "critChance": 0.2264,
+        "critDamage": 0.246
+       },
+       "sellValue": 9000,
+       "band": {
+        "born": 50,
+        "raised": 50
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-item-015",
+       "itemId": "amplifying-tome",
+       "name": "Tomo Amplificador",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "ap": 14.6
+       },
+       "sellValue": 90,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "D"
+      },
+      {
+       "id": "demo-item-016",
+       "itemId": "ruby-crystal",
+       "name": "Cristal de Rubi",
+       "tier": "basic",
+       "slot": "gear",
+       "stats": {
+        "hp": 123
+       },
+       "sellValue": 260,
+       "band": {
+        "born": 1,
+        "raised": 1
+       },
+       "equipped": false,
+       "quality": "C"
+      },
+      {
+       "id": "demo-potions",
+       "itemId": "health-potion",
+       "name": "Poção de Vida",
+       "tier": "consumable",
+       "slot": "consumable",
+       "stats": {},
+       "sellValue": 4,
+       "equipped": false,
+       "quality": "C",
+       "count": 40
+      },
+      {
+       "id": "demo-junk",
+       "itemId": "junk-mid-lane-1",
+       "name": "Sucata de demonstração",
+       "tier": "junk",
+       "slot": "junk",
+       "stats": {},
+       "sellValue": 820,
+       "equipped": false,
+       "quality": "A",
+       "count": 820
+      }
+     ]
+    }
+   },
+   "champions": {
+    "champions": [
+     {
+      "id": "yone",
+      "level": 18,
+      "power": 640,
+      "worn": [
+       {
+        "id": "demo-item-001",
+        "itemId": "dagger",
+        "quality": "C",
+        "refine": 0
+       },
+       {
+        "id": "demo-item-002",
+        "itemId": "long-sword",
+        "quality": "B",
+        "refine": 0
+       },
+       {
+        "id": "demo-item-003",
+        "itemId": "pickaxe",
+        "quality": "C",
+        "refine": 0
+       },
+       {
+        "id": "demo-item-004",
+        "itemId": "boots",
+        "quality": "C",
+        "refine": 0
+       }
+      ]
+     },
+     {
+      "id": "yasuo",
+      "level": 18,
+      "power": 600,
+      "worn": [
+       {
+        "id": "demo-yasuo-1",
+        "itemId": "dagger",
+        "quality": "C",
+        "refine": 1
+       },
+       {
+        "id": "demo-yasuo-2",
+        "itemId": "long-sword",
+        "quality": "D",
+        "refine": 0
+       }
+      ]
+     },
+     {
+      "id": "ahri",
+      "level": 4,
+      "power": 90,
+      "worn": []
+     }
+    ]
+   },
+   "missions": {
+    "missions": [
+     {
+      "id": "demo-m1",
+      "kind": "daily",
+      "metric": "hunt",
+      "subject": null,
+      "target": 10800000,
+      "progress": 9360000.0,
+      "claimed": false,
+      "endsAt": 32400000
+     },
+     {
+      "id": "demo-m2",
+      "kind": "weekly",
+      "metric": "refine",
+      "subject": null,
+      "target": 10,
+      "progress": 10,
+      "claimed": false,
+      "endsAt": 259200000
+     }
+    ]
+   }
+  }
+ },
+ {
+  "gameId": "legends-idle",
+  "schemaVersion": 1,
+  "accountKey": "demo-account",
+  "displayName": "Demonstração",
+  "eventId": "demo-3",
+  "capturedAt": -60000,
+  "source": "demo",
+  "sections": {
+   "claim": {
+    "character": {
+     "name": "Conta de demonstração",
+     "championId": "yone",
+     "level": 18,
+     "xp": 21000,
+     "xpToLevel": 56588,
+     "gold": 92000,
+     "hp": 1500,
+     "maxHp": 1560,
+     "power": 640,
+     "bagUsed": 12,
+     "bagSize": 61,
+     "tree": {
+      "version": 2,
+      "mode": "pve",
+      "ranks": {
+       "root": 1,
+       "x1": 6,
+       "x2": 4
+      },
+      "revision": 1,
+      "pending": false,
+      "budget": 18,
+      "spent": 11,
+      "feats": {
+       "kill:q": 412,
+       "cast:q": 1500,
+       "kill": 1300,
+       "kill:attack": 700,
+       "boss": 3,
+       "hold": 900
+      }
+     }
+    },
+    "team": [
+     {
+      "championId": "yone",
+      "slot": 1,
+      "level": 18,
+      "xp": 21000,
+      "xpToLevel": 56588,
+      "hp": 1500,
+      "maxHp": 1560,
+      "zoneId": "mid-lane",
+      "lastZone": "mid-lane",
+      "hunting": true,
+      "focused": true,
+      "deadUntil": 0,
+      "restUntil": null,
+      "ended": null,
+      "bagFull": false,
+      "treePending": false
+     },
+     {
+      "championId": "yasuo",
+      "slot": 2,
+      "level": 18,
+      "xp": 4000,
+      "xpToLevel": 56588,
+      "hp": 900,
+      "maxHp": 1600,
+      "zoneId": null,
+      "lastZone": "mid-lane",
+      "hunting": false,
+      "focused": false,
+      "deadUntil": 0,
+      "restUntil": null,
+      "ended": null,
+      "bagFull": false,
+      "treePending": false
+     }
+    ],
+    "openSlots": 2,
+    "idle": {
+     "startedAt": -5400000,
+     "settledUntil": -60000,
+     "zoneId": "mid-lane",
+     "xpGained": 366000,
+     "goldGained": 34000,
+     "kills": 2140
+    },
+    "sessionPotions": 22,
+    "telemetry": {
+     "dealt": {
+      "attack|physical": 310000,
+      "q|physical": 420000,
+      "w|magic": 40000,
+      "r|physical": 60000
+     },
+     "taken": {
+      "melee-creep|physical": 21000,
+      "caster-creep|magic": 14000
+     }
+    }
+   }
+  }
+ }
+]
