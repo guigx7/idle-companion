@@ -811,6 +811,20 @@ impl KnowledgeProvider for WikiProvider {
             .any(|prefix| path.starts_with(prefix))
     }
 
+    fn picture_url(&self, kind: &str, name: &str) -> Option<String> {
+        let folder = match kind {
+            "champion" => "",
+            "item" => "itens/",
+            "skill" => "skills/",
+            "stat" => "stats/",
+            "material" => "craft/",
+            "zone" => "art/zona-",
+            "monster" => "art/monster-",
+            _ => return None,
+        };
+        Some(format!("{BASE}/static/{folder}{name}.png"))
+    }
+
     fn build(&self, pages: &[SourcePage]) -> Result<KnowledgeBuild, GameError> {
         let page = |path: &str| {
             pages

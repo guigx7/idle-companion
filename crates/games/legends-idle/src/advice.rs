@@ -358,6 +358,7 @@ impl Advice<'_> {
                         plural(s.cost as usize, "ponto", "pontos")
                     ))
                     .entity(&s.node_id)
+                    .entity(self.catalog.skill_picture(&plan.champion_id, &s.node_id))
                 })
                 .collect();
             let gain: f64 = now.iter().filter_map(|s| s.gain).sum();
@@ -550,7 +551,7 @@ impl Advice<'_> {
             );
             rec.reason = why.clone();
             rec.steps = vec![Step::new(if missing {
-                "Abra a aba Materiais da mochila no jogo e digite as quantidades na tela Ornn."
+                "No jogo, aperte I. O app lê baú, essências, itens e talentos do time sozinho."
             } else {
                 "Não refine agora. O plano é refeito quando o ouro ou os itens mudarem."
             })];
@@ -620,10 +621,13 @@ impl Advice<'_> {
                         " ou mais, estimado pelo seu ritmo de abates"
                     }
                 );
-                rec.steps = vec![Step::new(format!(
-                    "Abra o mapa (M), escolha {} e confirme.",
-                    zone.name
-                ))];
+                rec.steps = vec![
+                    Step::new(format!(
+                        "Abra o mapa (M), escolha {} e confirme.",
+                        zone.name
+                    ))
+                    .entity(format!("zone/{}", zone.zone_id)),
+                ];
                 rec.effects = vec![Effect {
                     metric: if by_gold {
                         "Ouro por hora".into()
@@ -704,10 +708,13 @@ impl Advice<'_> {
                 );
                 rec.reason =
                     format!("O time medido gasta {total:.0} poções por hora e restam {stock:.0}.");
-                rec.steps = vec![Step::new(format!(
-                    "Compre pelo menos {:.0} Poções de Vida com o Lojista.",
-                    (total * wanted - stock).ceil()
-                ))];
+                rec.steps = vec![
+                    Step::new(format!(
+                        "Compre pelo menos {:.0} Poções de Vida com o Lojista.",
+                        (total * wanted - stock).ceil()
+                    ))
+                    .entity("item/health-potion"),
+                ];
                 if rates.len() < self.player.team.iter().filter(|m| m.hunting).count() {
                     rec.risks.push(
                         "Nem todos os campeões foram medidos: o gasto real pode ser maior.".into(),

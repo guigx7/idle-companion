@@ -289,6 +289,17 @@ impl Catalog {
         self.zones.iter().find(|z| z.id == id)
     }
 
+    /// Picture key of the skill a talent belongs to.
+    pub fn skill_picture(&self, champion: &str, node: &str) -> String {
+        let skill = self
+            .trees
+            .get(champion)
+            .and_then(|t| t.nodes.iter().find(|n| n.id == node))
+            .map_or("Passiva", |n| n.skill.as_str());
+        let slot = if skill.len() == 1 { skill } else { "p" };
+        format!("skill/{champion}-{}", slot.to_ascii_lowercase())
+    }
+
     pub fn champion_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.champions.get(id).map_or(id, |c| c.name.as_str())
     }

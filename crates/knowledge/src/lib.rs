@@ -73,6 +73,11 @@ impl Fetcher {
     }
 
     async fn get(&self, url: &str) -> Result<String, KnowledgeError> {
+        let body = self.get_bytes(url).await?;
+        Ok(String::from_utf8_lossy(&body).into_owned())
+    }
+
+    async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, KnowledgeError> {
         let path =
             path_on_host(url, &self.host).ok_or_else(|| KnowledgeError::Forbidden(url.into()))?;
         if self.disallowed.iter().any(|d| path.starts_with(d)) {
@@ -86,7 +91,7 @@ impl Fetcher {
             }
             body.extend_from_slice(&chunk);
         }
-        Ok(String::from_utf8_lossy(&body).into_owned())
+        Ok(body)
     }
 
     async fn get_with_retry(&self, url: &str) -> Result<String, KnowledgeError> {
@@ -210,9 +215,43 @@ pub async fn collect(
     })
 }
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// Fetches pictures one by one from the same host, under the same rules as pages.
+#[derive(Default)]
+pub struct Pictures {
+    fetcher: tokio::sync::Mutex<Option<Fetcher>>,
+}
+
+impl Pictures {
+    pub async fn download(&self, host: &str, url: &str) -> Result<Vec<u8>, KnowledgeError> {
+        // Holding the lock keeps downloads sequential, which is polite and plenty for icons.
+        let mut slot = self.fetcher.lock().await;
+        let fetcher = match slot.take() {
+            Some(fetcher) if fetcher.host == host => slot.insert(fetcher),
+            _ => slot.insert(Fetcher::new(host).await?),
+        };
+        let bytes = fetcher.get_bytes(url).await?;
+        if !is_png(&bytes) {
+            return Err(KnowledgeError::Schema(format!("{url} is not a PNG")));
+        }
+        Ok(bytes)
+    }
+}
+
+fn is_png(bytes: &[u8]) -> bool {
+    bytes.starts_with(PNG)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_png_files_are_accepted_as_pictures() {
+        assert!(is_png(b"\x89PNG\r\n\x1a\nrest"));
+        assert!(!is_png(b"<html>"));
+    }
 
     #[test]
     fn only_the_exact_host_is_reachable() {

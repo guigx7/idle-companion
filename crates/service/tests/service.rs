@@ -319,3 +319,27 @@ fn history_limit_removes_only_old_hunts() {
     );
     assert_eq!(count(), 1);
 }
+
+#[tokio::test]
+async fn picture_keys_cannot_leave_their_folder() {
+    let service = service();
+    let folder = std::env::temp_dir().join("idle-companion-no-pictures");
+    for key in [
+        "item/../../etc",
+        "item/a/b",
+        "../x",
+        "item/",
+        "secret/x",
+        "item/a.png",
+    ] {
+        assert_eq!(
+            service.picture(&folder, "legends-idle", key).await,
+            None,
+            "{key}"
+        );
+    }
+    assert_eq!(
+        service.picture(&folder, "cookie-idle", "item/a").await,
+        None
+    );
+}

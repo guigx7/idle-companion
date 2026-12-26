@@ -25,6 +25,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .await;
             info.map(|i| json!(i))
+        } else if let (Some(game), Some(key)) =
+            (message["game"].as_str(), message["picture"].as_str())
+        {
+            let folder = idle_storage::default_pictures_path().ok_or("no data directory")?;
+            Ok(json!(service.picture(&folder, game, key).await))
         } else {
             serde_json::from_value::<Request>(message["request"].clone())
                 .map_err(|e| e.to_string())

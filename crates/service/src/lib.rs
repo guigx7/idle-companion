@@ -2,12 +2,13 @@
 
 use idle_advisor::AdvisorError;
 use idle_core::*;
-use idle_knowledge::Collected;
+use idle_knowledge::{Collected, Pictures};
 use idle_storage::{KnowledgeInfo, Storage, StorageError};
 use idle_sync::SyncError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use ts_rs::TS;
 
@@ -15,6 +16,7 @@ const EVENTS_SHOWN: u32 = 50;
 const LOGS_SHOWN: u32 = 200;
 const SEARCH_RESULTS: u32 = 40;
 const DAY_MS: Millis = 86_400_000;
+const PICTURE_RETRY_MS: Millis = 600_000;
 /// Preference with the number of days hunts are kept. Absent or `0` keeps everything.
 const RETENTION_KEY: &str = "sessionRetentionDays";
 
@@ -155,6 +157,9 @@ pub struct Service {
     storage: Mutex<Storage>,
     /// Active ruleset per game: large, and replaced only by a sync.
     knowledge: Mutex<HashMap<String, Arc<KnowledgeSet>>>,
+    pictures: Pictures,
+    /// Pictures that failed, so a missing one is not requested on every render.
+    missing: Mutex<HashMap<PathBuf, Millis>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -165,12 +170,31 @@ fn json<T: Serialize>(value: &T) -> serde_json::Result<Value> {
     serde_json::to_value(value)
 }
 
+fn is_file_name(text: &str) -> bool {
+    (1..=80).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Written aside first, so an interrupted write never leaves a broken picture behind.
+fn save_file(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let partial = file.with_extension("partial");
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(partial, file)
+}
+
 impl Service {
     pub fn new(registry: GameRegistry, storage: Storage) -> Self {
         Self {
             registry,
             storage: Mutex::new(storage),
             knowledge: Mutex::default(),
+            pictures: Pictures::default(),
+            missing: Mutex::default(),
         }
     }
 
@@ -326,6 +350,41 @@ impl Service {
             profile = Some(profile_id);
         }
         Ok(profile)
+    }
+
+    /// Local copy of a game picture (`kind/name`), downloaded from the game's public source the
+    /// first time it is shown.
+    pub async fn picture(&self, folder: &Path, game_id: &str, key: &str) -> Option<PathBuf> {
+        let plugin = self.game(game_id).ok()?.clone();
+        let provider = plugin.knowledge_provider()?;
+        let (kind, name) = key.split_once('/')?;
+        if !is_file_name(kind) || !is_file_name(name) {
+            return None;
+        }
+        let url = provider.picture_url(kind, name)?;
+        let file = folder
+            .join(game_id)
+            .join(kind)
+            .join(name)
+            .with_extension("png");
+        if file.is_file() {
+            return Some(file);
+        }
+        let failed = lock(&self.missing).get(&file).copied();
+        if failed.is_some_and(|at| now_ms() - at < PICTURE_RETRY_MS) {
+            return None;
+        }
+        let saved = match self.pictures.download(provider.host(), &url).await {
+            Ok(bytes) => save_file(&file, &bytes).map_err(|e| e.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        match saved {
+            Ok(()) => Some(file),
+            Err(_) => {
+                lock(&self.missing).insert(file, now_ms());
+                None
+            }
+        }
     }
 
     /// Downloads a new ruleset. The current one stays active until the new one is complete.

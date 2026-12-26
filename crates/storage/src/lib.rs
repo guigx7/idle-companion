@@ -119,6 +119,11 @@ pub fn default_database_path() -> Option<PathBuf> {
     Some(base.join("idle-companion").join("companion.db"))
 }
 
+/// Downloaded game pictures. Safe to delete: they are fetched again when needed.
+pub fn default_pictures_path() -> Option<PathBuf> {
+    Some(default_database_path()?.with_file_name("pictures"))
+}
+
 fn enum_text<T: Serialize>(value: &T) -> Result<String> {
     Ok(serde_json::to_value(value)?
         .as_str()

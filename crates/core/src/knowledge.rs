@@ -75,4 +75,9 @@ pub trait KnowledgeProvider: Send + Sync {
     fn wants(&self, path: &str) -> bool;
     /// Must fail when the source no longer matches the expected schema.
     fn build(&self, pages: &[SourcePage]) -> Result<KnowledgeBuild, crate::GameError>;
+    /// Page address of a picture the source publishes for `kind/name`. Pictures are fetched on
+    /// demand to the player's machine and never shipped with the app.
+    fn picture_url(&self, _kind: &str, _name: &str) -> Option<String> {
+        None
+    }
 }

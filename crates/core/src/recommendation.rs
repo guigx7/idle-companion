@@ -49,6 +49,7 @@ pub enum Evidence {
 pub struct Step {
     pub instruction: String,
     #[serde(default)]
+    /// Ids the game module can illustrate: its own instances, or `kind/name` picture keys.
     pub entity_ids: Vec<String>,
     #[serde(default)]
     pub prerequisites: Vec<String>,

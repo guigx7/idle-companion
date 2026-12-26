@@ -460,6 +460,24 @@ fn talent_plans_are_always_legal() {
 }
 
 #[test]
+fn spending_now_does_not_depend_on_the_horizon() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let now = |horizon| {
+        let plan = talents::plan(&catalog, &player, &ctx.goals, "yone", horizon, None).unwrap();
+        let steps = plan.steps.into_iter().filter(|s| s.affordable_now);
+        (
+            plan.path,
+            steps.map(|s| (s.node_id, s.to_rank)).collect::<Vec<_>>(),
+        )
+    };
+    assert!(!now(0).1.is_empty());
+    for horizon in [5, 10, 25] {
+        assert_eq!(now(0), now(horizon));
+    }
+}
+
+#[test]
 fn talent_blockers_are_specific() {
     let tree = tree("yone");
     let find = |id: &str| tree.nodes.iter().find(|n| n.id == id).unwrap();

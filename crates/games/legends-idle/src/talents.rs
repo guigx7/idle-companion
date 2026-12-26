@@ -301,12 +301,7 @@ impl Search<'_> {
 
     /// Beam search by points spent. Every expansion goes through [`next_cost`], so illegal
     /// sequences cannot be produced.
-    fn run(&self, points: u32, main: usize) -> State {
-        let start = State {
-            ranks: self.owned.clone(),
-            history: vec![],
-            value: 0.0,
-        };
+    fn run(&self, start: State, points: u32, main: usize) -> State {
         let mut layers: Vec<Vec<State>> = vec![vec![]; points as usize + 1];
         layers[0].push(start.clone());
         let mut best = start;
@@ -350,6 +345,9 @@ impl Search<'_> {
     }
 }
 
+/// Points considered when choosing the main path.
+const PATH_LOOKAHEAD: u32 = 10;
+
 /// `horizon`: points beyond the free ones to plan ahead. `path`: force a main path.
 pub fn plan(
     catalog: &Catalog,
@@ -375,7 +373,13 @@ pub fn plan(
         base_as: growth_at(catalog.champions.get(champion)?, "attackSpeed", 1).unwrap_or(0.65),
         model: &model,
     };
-    let points = (owned.free() + horizon).min(talent_points(500).saturating_sub(owned.spent));
+    let left = talent_points(500).saturating_sub(owned.spent);
+    let free = owned.free().min(left);
+    let start = || State {
+        ranks: owned.ranks.clone(),
+        history: vec![],
+        value: 0.0,
+    };
 
     let invested = |p: &usize| path_points(tree, &owned.ranks, *p);
     let committed = (0..tree.paths.len()).max_by_key(|p| (invested(p), std::cmp::Reverse(*p)))?;
@@ -384,7 +388,8 @@ pub fn plan(
         None if invested(&committed) >= 6 => vec![committed],
         None => (0..tree.paths.len()).collect(),
     };
-    let (main, best) = candidates
+    // The path is chosen with a fixed look-ahead, so it does not depend on what is displayed.
+    let (main, _) = candidates
         .into_iter()
         .map(|p| {
             let have = tree.paths[p]
@@ -392,11 +397,19 @@ pub fn plan(
                 .iter()
                 .filter(|id| player.items.iter().any(|i| &&i.item_id == id))
                 .count();
-            let state = search.run(points, p);
-            (state.value + have as f64 * OWNED_SET_ITEM, p, state)
+            let state = search.run(start(), (free + PATH_LOOKAHEAD).min(left), p);
+            (p, state.value + have as f64 * OWNED_SET_ITEM)
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, p, s)| (p, s))?;
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    // Free points first, then the levels to come: "spend now" is the same for every horizon.
+    let now = search.run(start(), free, main);
+    let spent_now: u32 = tree
+        .nodes
+        .iter()
+        .map(|n| paid(n, &now.ranks) - paid(n, &owned.ranks).min(paid(n, &now.ranks)))
+        .sum();
+    let points = (free + horizon).min(left).saturating_sub(spent_now);
+    let best = search.run(now, points, main);
 
     // Turn the purchase history into readable steps, merging consecutive ranks.
     let mut steps: Vec<TalentStep> = vec![];
