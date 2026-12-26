@@ -476,3 +476,98 @@ pub fn plan(
         blocked,
     })
 }
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SimulatedNode {
+    pub node_id: String,
+    pub rank: u32,
+    /// Cost of the next rank, when it is legal.
+    pub next_cost: Option<u32>,
+    pub blocker: Option<Blocker>,
+}
+
+/// Result of replaying a purchase sequence. Nothing is sent to the game.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Simulation {
+    /// Purchases that were accepted, in order.
+    pub history: Vec<String>,
+    pub spent: u32,
+    pub budget: u32,
+    pub level_needed: u32,
+    pub nodes: Vec<SimulatedNode>,
+    pub damage_change: Option<f64>,
+    pub endurance_change: Option<f64>,
+}
+
+const MAX_SIMULATED: usize = 600;
+
+pub fn simulate(
+    catalog: &Catalog,
+    player: &Player,
+    champion: &str,
+    history: &[String],
+) -> Option<Simulation> {
+    let tree = catalog.trees.get(champion)?;
+    let owned = player
+        .champions
+        .get(champion)
+        .and_then(|c| c.tree.clone())
+        .unwrap_or_default();
+    let mut ranks = owned.ranks.clone();
+    let mut spent = owned.spent;
+    let mut accepted = vec![];
+    for id in history.iter().take(MAX_SIMULATED) {
+        let Some(node) = tree.nodes.iter().find(|n| &n.id == id) else {
+            break;
+        };
+        let Ok(cost) = next_cost(tree, &ranks, &owned.feats, node) else {
+            break;
+        };
+        spent += cost;
+        *ranks.entry(id.clone()).or_default() += 1;
+        accepted.push(id.clone());
+    }
+    let change = ChampionModel::build(catalog, player, champion, Target::default()).and_then(|m| {
+        let search = Search {
+            tree,
+            model: &m,
+            feats: &owned.feats,
+            owned: &owned.ranks,
+            objective: "balanced",
+            base_as: growth_at(catalog.champions.get(champion)?, "attackSpeed", 1).unwrap_or(0.65),
+        };
+        let (after, known) = search.metrics(&ranks);
+        let before = m.baseline();
+        known.then(|| {
+            (
+                after.damage / before.damage.max(1e-9) - 1.0,
+                after.endurance / before.endurance.max(1e-9) - 1.0,
+            )
+        })
+    });
+    Some(Simulation {
+        history: accepted,
+        spent,
+        budget: owned.budget,
+        level_needed: level_for_points(spent),
+        nodes: tree
+            .nodes
+            .iter()
+            .map(|n| {
+                let next = next_cost(tree, &ranks, &owned.feats, n);
+                SimulatedNode {
+                    node_id: n.id.clone(),
+                    rank: rank(&ranks, &n.id),
+                    next_cost: next.as_ref().ok().copied(),
+                    blocker: next.err(),
+                }
+            })
+            .collect(),
+        damage_change: change.map(|c| c.0),
+        endurance_change: change.map(|c| c.1),
+    })
+}

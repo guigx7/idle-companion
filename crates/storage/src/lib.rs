@@ -215,6 +215,18 @@ impl Storage {
             .ok_or(StorageError::ProfileNotFound)
     }
 
+    /// Pseudonymous key of the account, needed to add data to an existing profile.
+    pub fn account_key(&self, profile_id: &str) -> Result<String> {
+        self.db
+            .query_row(
+                "SELECT account_key FROM profiles WHERE id = ?1",
+                [profile_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(StorageError::ProfileNotFound)
+    }
+
     pub fn set_goals(&self, profile_id: &str, goals: &Goals) -> Result<()> {
         let changed = self.db.execute(
             "UPDATE profiles SET goals = ?2 WHERE id = ?1",

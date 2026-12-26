@@ -702,11 +702,27 @@ name = "idle-knowledge"
 version = "0.1.0"
 dependencies = [
  "idle-core",
- "idle-storage",
  "reqwest",
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "idle-service"
+version = "0.1.0"
+dependencies = [
+ "game-legends-idle",
+ "idle-advisor",
+ "idle-core",
+ "idle-knowledge",
+ "idle-storage",
+ "idle-sync",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "ts-rs",
 ]
 
 [[package]]

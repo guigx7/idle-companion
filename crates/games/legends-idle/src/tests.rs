@@ -639,3 +639,56 @@ fn newer_ownership_wins_between_sections() {
     assert_eq!(owner("a"), None);
     assert_eq!(owner("b").as_deref(), Some("yasuo"));
 }
+
+#[test]
+fn simulator_accepts_only_legal_purchases() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let run = |h: &[&str]| {
+        let h: Vec<String> = h.iter().map(|s| (*s).to_owned()).collect();
+        talents::simulate(&catalog, &player, "yone", &h).unwrap()
+    };
+    let start = run(&[]);
+    assert_eq!((start.spent, start.budget), (11, 18));
+    assert_eq!(start.nodes.len(), catalog.trees["yone"].nodes.len());
+    let legal = run(&["x3", "x3"]);
+    assert_eq!(legal.spent, 13);
+    assert_eq!(
+        legal.nodes.iter().find(|n| n.node_id == "x3").unwrap().rank,
+        2
+    );
+    // The technique needs a feat that is not complete; everything after it is dropped too.
+    assert_eq!(run(&["x3", "x5", "x3"]).history, ["x3"]);
+    assert_eq!(run(&["nope"]).history.len(), 0);
+}
+
+#[test]
+fn comparison_is_antisymmetric_in_direction() {
+    let ctx = demo();
+    let (catalog, player) = load(&ctx);
+    let id = |item: &str| {
+        player
+            .items
+            .iter()
+            .find(|i| i.item_id == item)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let compare = |left: String, right: String| {
+        crate::views::compare(
+            &catalog,
+            &player,
+            &crate::views::CompareParams {
+                champion_id: "yone".into(),
+                left,
+                right,
+            },
+        )
+        .unwrap()
+    };
+    let up = compare(id("long-sword"), id("serrated-dirk"));
+    let down = compare(id("serrated-dirk"), id("long-sword"));
+    assert!(up.damage_change.unwrap() > 0.0 && down.damage_change.unwrap() < 0.0);
+    assert!(!up.unevaluated.is_empty());
+}

@@ -4,6 +4,7 @@ use crate::advice::mission_label;
 use crate::catalog::*;
 use crate::gear::GearPlan;
 use crate::hunt::{HuntPlan, ObservedRate, ZoneFit};
+use crate::model::{ChampionModel, Modifiers, Target};
 use crate::state::*;
 use crate::talents::TalentPlan;
 use idle_core::{ActivitySession, Millis};
@@ -258,4 +259,79 @@ pub fn trim_zones(plans: &mut [HuntPlan]) {
             }
         });
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationParams {
+    pub champion_id: String,
+    #[serde(default)]
+    pub history: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareParams {
+    pub champion_id: String,
+    pub left: String,
+    pub right: String,
+}
+
+/// Replacing `left` by `right` on a champion.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Comparison {
+    pub level: u32,
+    pub damage_change: Option<f64>,
+    pub endurance_change: Option<f64>,
+    /// Effects that exist but are not part of the numbers.
+    pub unevaluated: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub fn compare(catalog: &Catalog, player: &Player, p: &CompareParams) -> Option<Comparison> {
+    let find = |id: &str| player.items.iter().find(|i| i.id == id && i.is_gear());
+    let (left, right) = (find(&p.left)?, find(&p.right)?);
+    let level = player.level(&p.champion_id);
+    let mut unevaluated = vec![];
+    let mut warnings = vec![];
+    for item in [left, right] {
+        if let Some(def) = catalog.items.get(&item.item_id) {
+            unevaluated.extend(def.special.iter().map(|s| format!("{}: {s}", item.name)));
+        }
+        if let Some(band) = item.band().filter(|b| *b > level) {
+            warnings.push(format!("{} só pode ser usado no nível {band}.", item.name));
+        }
+        if !item.stats_observed {
+            warnings.push(format!("Atributos de {} calculados pela wiki.", item.name));
+        }
+    }
+    let model = ChampionModel::build(catalog, player, &p.champion_id, Target::default());
+    let change = model.map(|m| {
+        let with = |item| m.evaluate(&m.swap(&m.base, None, Some(item)), &Modifiers::default());
+        // Take whichever of the two is worn out of the base, so both start from the same sheet.
+        let worn = [left, right]
+            .into_iter()
+            .find(|i| i.worn_by.as_deref() == Some(p.champion_id.as_str()));
+        let (a, b) = match worn {
+            Some(worn) => {
+                let bare = m.swap(&m.base, Some(worn), None);
+                let on = |item| m.evaluate(&m.swap(&bare, None, Some(item)), &Modifiers::default());
+                (on(left), on(right))
+            }
+            None => (with(left), with(right)),
+        };
+        (
+            b.damage / a.damage.max(1e-9) - 1.0,
+            b.endurance / a.endurance.max(1e-9) - 1.0,
+        )
+    });
+    Some(Comparison {
+        level,
+        damage_change: change.map(|c| c.0),
+        endurance_change: change.map(|c| c.1),
+        unevaluated,
+        warnings,
+    })
 }

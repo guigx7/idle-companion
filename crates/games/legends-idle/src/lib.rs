@@ -97,6 +97,10 @@ fn json<T: Serialize>(value: &T) -> Result<Value, GameError> {
     serde_json::to_value(value).map_err(|e| GameError::Unsupported(e.to_string()))
 }
 
+fn parameters<T: serde::de::DeserializeOwned>(params: &Value) -> Result<T, GameError> {
+    serde_json::from_value(params.clone()).map_err(|e| GameError::Unsupported(e.to_string()))
+}
+
 impl GamePlugin for LegendsIdle {
     fn descriptor(&self) -> GameDescriptor {
         GameDescriptor {
@@ -208,8 +212,7 @@ impl GamePlugin for LegendsIdle {
                 })
             }
             "build" => {
-                let p: views::BuildParams = serde_json::from_value(params.clone())
-                    .map_err(|e| GameError::Unsupported(e.to_string()))?;
+                let p: views::BuildParams = parameters(params)?;
                 // Include the whole team so the screen shows the same global allocation as the
                 // dashboard, unless the player is exploring another objective.
                 let mut champions = player.advised(&context.goals);
@@ -250,6 +253,19 @@ impl GamePlugin for LegendsIdle {
                     gear,
                     talents,
                 })
+            }
+            "simulate" => {
+                let p: views::SimulationParams = parameters(params)?;
+                json(&talents::simulate(
+                    &catalog,
+                    &player,
+                    &p.champion_id,
+                    &p.history,
+                ))
+            }
+            "compare" => {
+                let p: views::CompareParams = parameters(params)?;
+                json(&views::compare(&catalog, &player, &p))
             }
             other => Err(GameError::Unsupported(other.to_owned())),
         }

@@ -10,7 +10,6 @@ workspace = true
 
 [dependencies]
 idle-core.workspace = true
-idle-storage.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
 tracing.workspace = true

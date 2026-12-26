@@ -6,6 +6,7 @@ members = [
   "crates/sync",
   "crates/knowledge",
   "crates/advisor",
+  "crates/service",
   "crates/games/legends-idle",
   "apps/native-host",
 ]
@@ -22,6 +23,7 @@ idle-storage = { path = "crates/storage" }
 idle-sync = { path = "crates/sync" }
 idle-knowledge = { path = "crates/knowledge" }
 idle-advisor = { path = "crates/advisor" }
+idle-service = { path = "crates/service" }
 game-legends-idle = { path = "crates/games/legends-idle" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
