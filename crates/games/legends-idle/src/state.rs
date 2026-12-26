@@ -164,13 +164,29 @@ pub struct Mission {
     pub ends_at: i64,
 }
 
-/// Materials the game does not expose to the page; typed by the player.
+/// Materials kept outside the bag slots.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct Materials {
     /// Essence by quality, `C` to `SS`.
     pub essence: BTreeMap<String, u32>,
+    /// Everything else, by the id the game uses.
+    pub others: BTreeMap<String, u32>,
+}
+
+/// `C` to `SS` when a material id names an essence.
+fn essence_letter(id: &str) -> Option<&'static str> {
+    let id = id.to_ascii_lowercase();
+    let mut parts = id.split(['-', '_', ':', '.']);
+    if !parts.clone().any(|p| p.starts_with("essenc")) {
+        return None;
+    }
+    parts.find_map(|p| {
+        ["C", "B", "A", "S", "SS"]
+            .into_iter()
+            .find(|q| q.eq_ignore_ascii_case(p))
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -320,7 +336,72 @@ impl Builder<'_> {
                     .push(format!("{skipped} itens não reconhecidos ou repetidos"));
                 Completeness::Partial
             };
+            let worn: Vec<&Item> = items.iter().filter(|i| i.worn_by.is_some()).collect();
+            self.put(&format!("worn:{id}"), &worn, completeness);
             self.put("inventory", &items, completeness);
+        }
+        Ok(())
+    }
+
+    /// Bank chest and materials, received by the page when the bag opens.
+    fn vault(&mut self, vault: &Value) -> Result<(), GameError> {
+        let raw_items = vault
+            .get("items")
+            .and_then(Value::as_array)
+            .filter(|items| items.len() <= MAX_ITEMS)
+            .ok_or_else(|| invalid("vault", "baú em formato novo"))?;
+        let items: Vec<Item> = raw_items
+            .iter()
+            .filter_map(|raw| parse_item(raw, None))
+            .collect();
+        if items.len() < raw_items.len() {
+            self.warnings.push("itens do baú não reconhecidos".into());
+        }
+        self.put("bank", &items, Completeness::Complete);
+        let Some(raw) = vault.get("materials").and_then(Value::as_object) else {
+            return Ok(());
+        };
+        let mut materials = Materials::default();
+        for (id, count) in raw.iter().take(MAX_ITEMS) {
+            let count = count.as_u64().and_then(|n| u32::try_from(n).ok());
+            let (Some(count), true) = (count, id.len() <= 64) else {
+                // A wrong stock would be worse than none.
+                self.warnings.push("materiais em formato novo".into());
+                return Ok(());
+            };
+            match essence_letter(id) {
+                Some(letter) => *materials.essence.entry(letter.into()).or_default() += count,
+                None if id.to_ascii_lowercase().contains("essenc") => {
+                    self.warnings.push("essência em formato novo".into());
+                    return Ok(());
+                }
+                None => {
+                    materials.others.insert(id.clone(), count);
+                }
+            }
+        }
+        self.put("materials", &materials, Completeness::Complete);
+        Ok(())
+    }
+
+    fn per_champion(&mut self, section: &str, value: &Value) -> Result<(), GameError> {
+        let entries = value
+            .as_object()
+            .ok_or_else(|| invalid(section, "formato novo"))?;
+        for (id, data) in entries.iter().filter(|(id, _)| is_slug(id)).take(64) {
+            if section == "trees" {
+                match de::<TreeState>(data) {
+                    Some(tree) => self.put(&format!("tree:{id}"), &tree, Completeness::Complete),
+                    None => self.warnings.push("árvore em formato novo".into()),
+                }
+            } else if let Some(raw) = data.get("worn").and_then(Value::as_array) {
+                let worn: Vec<Item> = raw
+                    .iter()
+                    .take(32)
+                    .filter_map(|item| parse_item(item, Some(id)))
+                    .collect();
+                self.put(&format!("worn:{id}"), &worn, Completeness::Complete);
+            }
         }
         Ok(())
     }
@@ -401,7 +482,8 @@ fn is_slug(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Accepts connector sections (`me`, `champions`, `claim`, `missions`) and already normalised ones
+/// Accepts connector sections (`me`, `champions`, `claim`, `missions`, `vault`, `gear`,
+/// `trees`) and already normalised ones
 /// (exports and manual entry). Unknown sections are reported, never stored.
 pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
     if raw.schema_version != SCHEMA {
@@ -426,6 +508,8 @@ pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
                 b.character(name, character)?;
             }
             "claim" => b.claim(value)?,
+            "vault" => b.vault(value)?,
+            "gear" | "trees" => b.per_champion(name, value)?,
             "champions" => {
                 let list = value.get("champions").unwrap_or(value);
                 let roster: Vec<RosterEntry> = checked(name, list)?;
@@ -456,6 +540,11 @@ pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
                 }
                 Some(("tree", id)) if is_slug(id) => {
                     b.put(name, &checked::<TreeState>(name, value)?, full);
+                }
+                Some(("worn", id)) if is_slug(id) => {
+                    let mut items = checked::<Vec<Item>>(name, value)?;
+                    items.truncate(32);
+                    b.put(name, &items, full);
                 }
                 Some(("telemetry", id)) if is_slug(id) => {
                     b.put(name, &checked::<Telemetry>(name, value)?, full);
@@ -649,7 +738,11 @@ fn merge_items(
                     item.refine = item.refine.max(worn.refine);
                 }
                 None => {
-                    items.insert(worn.id.clone(), derive_item(worn, &entry.id, catalog));
+                    let observed = read(&format!("worn:{}", entry.id))
+                        .into_iter()
+                        .find(|i| i.id == worn.id && i.refine >= worn.refine);
+                    let item = observed.unwrap_or_else(|| derive_item(worn, &entry.id, catalog));
+                    items.insert(worn.id.clone(), item);
                 }
             }
         }

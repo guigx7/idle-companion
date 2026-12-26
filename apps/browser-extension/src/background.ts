@@ -64,6 +64,13 @@ function drain(): void {
   }
 }
 
+/** The app keeps the unpacked folder up to date; pick a new version up when the browser is idle. */
+async function reloadWhenUpdated(): Promise<void> {
+  const onDisk = await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
+  if (onDisk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+}
+chrome.runtime.onStartup.addListener(() => void reloadWhenUpdated().catch(() => undefined));
+
 chrome.runtime.onMessage.addListener((message: Snapshot, sender) => {
   if (sender.id !== chrome.runtime.id || sender.origin !== ORIGIN || message?.gameId !== GAME_ID) return;
   void isPaused().then((paused) => {

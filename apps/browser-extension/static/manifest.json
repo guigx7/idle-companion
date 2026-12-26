@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Idle Companion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lê, sem alterar nada, os dados que o jogo já mostra a você e os envia ao app Idle Companion neste computador.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqK4YxbAE+IhZ0TaMU2ZuTiyV6mcKscMelmIBYjnEihjXFdU0v9kVm/PfKzKeIIQ409UcMTYzLAu/CUcgAOmxTTF1XG2ZPfktF3CBHx9n/EZ6RAD2F6sqeickf9HfAw6HMlfzvYAOsmQ8ixlqyy/DlO/u6zFZzfB2q/a5wrdZ/+1Rn/zb6clz6gFwIcLuVUqyUdVOiY/U/Lot+orndtkyZPcg6nBIvC360MXivZG54qPsjxL3biGdahdULF0VxFPGuAUkkoQB0hG7lYxIP6bW4wiaG0PG3hNQmvRuX25ATydErp1Qi1MNa0I6ViOhW9h+3xaz0K64CELFBiSBXY6QhwIDAQAB",
   "minimum_chrome_version": "116",

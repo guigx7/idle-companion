@@ -319,13 +319,13 @@ impl GamePlugin for LegendsIdle {
                 "Campeão",
                 "Atributos completos",
                 any("champion"),
-                "O jogo só mostra os do campeão em foco: mude o foco e recarregue para ler cada um.",
+                "O jogo só mostra os do campeão em foco. Cada um é lido quando você passa por ele.",
             ),
             field(
                 "Talentos",
                 "Pontos, talentos e façanhas",
                 any("tree"),
-                "Também só do campeão em foco.",
+                "Os do time inteiro chegam quando você abre a mochila (tecla I).",
             ),
             field(
                 "Inventário",
@@ -337,13 +337,13 @@ impl GamePlugin for LegendsIdle {
                 "Inventário",
                 "Baú do banco",
                 any("bank"),
-                "Ainda não é lido pela extensão. Itens no baú não entram nas sugestões.",
+                "Abra a mochila no jogo (tecla I): o baú vem junto.",
             ),
             field(
                 "Ornn",
-                "Essências",
+                "Essências e materiais",
                 any("materials"),
-                "O jogo não envia esse número à página: digite na tela Ornn.",
+                "Abra a mochila no jogo (tecla I).",
             ),
             FieldCoverage {
                 group: "Caçada".into(),

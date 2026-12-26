@@ -285,7 +285,7 @@ fn typed_materials_are_validated_by_the_game() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|f| f["field"] == "Essências")
+        .find(|f| f["field"] == "Essências e materiais")
         .unwrap();
     assert_eq!(
         (field["available"].as_bool(), field["source"].as_str()),

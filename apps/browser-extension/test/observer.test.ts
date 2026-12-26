@@ -8,6 +8,9 @@ const requested: string[] = [];
 const BODIES: Record<string, unknown> = {
   "/api/me": { user: { id: "secret-id", email: "someone@example.test" }, character: { name: "Fulano", championId: "yone", level: 3, inventory: [] } },
   "/api/friends": { friends: ["other"] },
+  "/api/bank": { wallet: { lp: 9 }, items: [{ id: "i", itemId: "axe", secret: 1 }], materials: { items: { "essence-c": 3 } } },
+  "/api/inventory/champion/yasuo": { championId: "yasuo", inventory: [{ id: "a", equipped: true }, { id: "b", equipped: false }] },
+  "/api/trees/yasuo/pve": { tree: { ranks: { root: 1 }, revision: 3 } },
 };
 
 beforeAll(async () => {
@@ -52,4 +55,15 @@ it("refuses forged page messages", async () => {
   forge({ channel: "idle-companion:observed", body: JSON.stringify({ account: "a".repeat(32), at: 1, sections: { shell: 1 } }) });
   forge({ channel: "idle-companion:observed", body: JSON.stringify({ account: "me", at: 1, sections: {} }) });
   expect(sent).toHaveLength(1);
+});
+
+it("reads what the bag window loads, without wallet or unknown fields", async () => {
+  for (const path of ["/api/bank", "/api/inventory/champion/yasuo", "/api/trees/yasuo/pve", "/api/me"]) await window.fetch(path);
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]!.sections).toMatchObject({
+    vault: { items: [{ id: "i", itemId: "axe" }], materials: { "essence-c": 3 } },
+    gear: { yasuo: { worn: [{ id: "a", equipped: true }] } },
+    trees: { yasuo: { ranks: { root: 1 } } },
+  });
+  expect(JSON.stringify(sent[1])).not.toMatch(/wallet|secret|revision/);
 });

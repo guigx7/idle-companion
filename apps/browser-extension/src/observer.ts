@@ -11,7 +11,10 @@ const WATCHED: Record<string, true> = {
   "/api/champions": true,
   "/api/missions": true,
   "/api/idle/claim": true,
+  "/api/bank": true,
 };
+/** Requested by the game itself when the player opens the bag. */
+const PER_CHAMPION = /^\/api\/(?:(inventory\/champion)\/([a-z0-9-]+)|trees\/([a-z0-9-]+)\/pve)$/;
 
 type Sections = Record<string, unknown>;
 
@@ -63,6 +66,15 @@ async function observe(path: string, body: unknown): Promise<void> {
     const missions = clean.missions(body);
     if (missions) pending.missions = missions;
     schedule(false);
+  } else if (path === "/api/bank") {
+    const vault = clean.vault(body);
+    if (vault) pending.vault = vault;
+    schedule(false);
+  } else if (path !== "/api/idle/claim") {
+    const [, isGear, wearer, planter] = PER_CHAMPION.exec(path) ?? [];
+    const [section, id, data] = isGear ? ["gear", wearer!, clean.gear(body)] as const : ["trees", planter!, clean.tree(body)] as const;
+    if (data) pending[section] = { ...(pending[section] as Sections | undefined), [id]: data };
+    schedule(false);
   } else {
     const claim = clean.claim(body, totals);
     if (!claim) return;
@@ -87,7 +99,7 @@ window.fetch = new Proxy(original, {
     result.then(
       (response) => {
         const url = new URL(response.url || location.href);
-        if (!response.ok || url.origin !== location.origin || !WATCHED[url.pathname]) return;
+        if (!response.ok || url.origin !== location.origin || !(WATCHED[url.pathname] || PER_CHAMPION.test(url.pathname))) return;
         response.clone().json().then((body) => observe(url.pathname, body)).catch(() => undefined);
       },
       () => undefined,

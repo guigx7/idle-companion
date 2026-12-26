@@ -542,7 +542,7 @@ impl Advice<'_> {
                 &["hold"],
                 None,
                 if missing {
-                    "Informe suas essências".into()
+                    "Abra a mochila no jogo uma vez".into()
                 } else {
                     "Guarde ouro e essências por enquanto".into()
                 },

@@ -2,7 +2,7 @@
 import { CHANNEL, GAME_ID, SCHEMA_VERSION, type Snapshot } from "./protocol";
 
 const MAX_BYTES = 900_000;
-const SECTIONS = new Set(["me", "champions", "missions", "claim"]);
+const SECTIONS = new Set(["me", "champions", "missions", "claim", "vault", "gear", "trees"]);
 
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== location.origin) return;

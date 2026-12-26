@@ -33,17 +33,39 @@ const MEMBER = [
 const WORN = ["id", "itemId", "quality", "refine"] as const;
 const MISSION = ["id", "kind", "metric", "subject", "target", "progress", "claimed", "endsAt"] as const;
 
+function item(raw: unknown): Json {
+  const clean = pick(raw, ITEM);
+  const sockets = isObject(raw) ? list(raw.sockets) : [];
+  if (sockets.length) clean.sockets = sockets.map((s) => pick(s, ["kind", "stat", "pct", "value"]));
+  return clean;
+}
+
 export function character(raw: unknown): Json | null {
   if (!isObject(raw) || typeof raw.championId !== "string") return null;
   const out = pick(raw, CHARACTER);
   if (isObject(raw.tree)) out.tree = pick(raw.tree, TREE);
-  if (Array.isArray(raw.inventory)) {
-    out.inventory = raw.inventory.map((item) => {
-      const clean = pick(item, ITEM);
-      const sockets = isObject(item) ? list(item.sockets) : [];
-      if (sockets.length) clean.sockets = sockets.map((s) => pick(s, ["kind", "stat", "pct", "value"]));
-      return clean;
-    });
+  if (Array.isArray(raw.inventory)) out.inventory = raw.inventory.map(item);
+  return out;
+}
+
+/** What a champion out of focus wears; the game asks for it when the bag opens. */
+export function gear(raw: unknown): Json | null {
+  if (!isObject(raw) || !Array.isArray(raw.inventory)) return null;
+  return { worn: raw.inventory.filter((i) => isObject(i) && i.equipped === true).map(item) };
+}
+
+export function tree(raw: unknown): Json | null {
+  return isObject(raw) && isObject(raw.tree) ? pick(raw.tree, TREE) : null;
+}
+
+/** Bank chest and materials. Wallet, cosmetics and purchases stay out. */
+export function vault(raw: unknown): Json | null {
+  if (!isObject(raw) || !Array.isArray(raw.items)) return null;
+  const out: Json = { items: raw.items.map(item) };
+  if (isObject(raw.materials) && isObject(raw.materials.items)) {
+    out.materials = Object.fromEntries(
+      Object.entries(raw.materials.items).map(([id, value]) => [id, isObject(value) ? value.count : value]),
+    );
   }
   return out;
 }

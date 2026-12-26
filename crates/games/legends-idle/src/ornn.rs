@@ -232,7 +232,7 @@ pub fn plan(
         if gold.is_none() {
             "O ouro da conta ainda não foi observado.".to_owned()
         } else if essence.is_none() && options.iter().any(|o| o.kind == CraftKind::Refine) {
-            "Informe suas essências para saber se vale refinar. O jogo não mostra esse número à extensão.".to_owned()
+            "Abra a mochila no jogo (tecla I) para o app ler suas essências e saber se vale refinar.".to_owned()
         } else if options.iter().any(|o| o.kind == CraftKind::Refine) {
             "Guarde os recursos: nenhuma melhoria cabe no orçamento no pior caso.".to_owned()
         } else {
@@ -331,7 +331,9 @@ fn refine_option(
         blockers.push("O ganho é pequeno demais para gastar agora.".into());
     }
     match (have, odds.worst_attempts) {
-        (None, _) => blockers.push(format!("Informe quantas essências {letter} você tem.")),
+        (None, _) => blockers.push(format!(
+            "Falta ler suas essências {letter}: abra a mochila no jogo."
+        )),
         (Some(have), Some(worst)) if have < worst => {
             blockers.push(format!(
                 "Faltam essências {letter}: tem {have}, pode gastar até {worst}."

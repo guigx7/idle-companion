@@ -816,3 +816,43 @@ fn random_accounts_never_break_the_invariants() {
         }
     }
 }
+
+#[test]
+fn opening_the_bag_reads_bank_materials_and_the_whole_team() {
+    let item = json!({"id": "w1", "itemId": "sword", "name": "Espada", "tier": "basic", "quality": "B",
+        "stats": {"ad": 12.5}, "equipped": true});
+    let sections = json!({
+        "champions": {"champions": [{"id": "ana", "level": 9, "power": 1.0,
+            "worn": [{"id": "w1", "itemId": "sword", "quality": "B", "refine": 0}]}]},
+        "gear": {"ana": {"worn": [item]}},
+        "trees": {"ana": {"ranks": {"root": 1}, "budget": 9, "spent": 1, "feats": {}}},
+        "vault": {"items": [{"id": "b1", "itemId": "axe", "name": "Machado", "tier": "epic", "quality": "A", "stats": {}}],
+            "materials": {"essence-ss": 2, "essence_c": 7, "coin-hextech": 1}},
+    });
+    let (_, player) = load(&context(&[raw(sections)]));
+    let worn: Vec<_> = player.worn("ana").collect();
+    assert!(worn[0].stats_observed && worn[0].stats["ad"] == 12.5);
+    assert_eq!(player.champions["ana"].tree.as_ref().unwrap().free(), 8);
+    assert!(
+        player
+            .items
+            .iter()
+            .any(|i| i.id == "b1" && i.location == "bank")
+    );
+    let materials = player.materials.unwrap();
+    assert_eq!((materials.essence["SS"], materials.essence["C"]), (2, 7));
+    assert_eq!(materials.others["coin-hextech"], 1);
+}
+
+#[test]
+fn an_empty_material_list_means_zero_and_a_new_format_means_unknown() {
+    let vault = |materials: Value| {
+        load(&context(&[raw(
+            json!({"vault": {"items": [], "materials": materials}}),
+        )]))
+        .1
+    };
+    assert_eq!(vault(json!({})).materials, Some(Materials::default()));
+    assert_eq!(vault(json!({"essence-c": {"n": 1}})).materials, None);
+    assert_eq!(vault(json!({"essence-new": 4})).materials, None);
+}
