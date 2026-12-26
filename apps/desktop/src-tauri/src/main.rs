@@ -149,6 +149,12 @@ fn main() {
                 }
             });
         })
+        // The window starts hidden: showing it only once drawn avoids a blank flash.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = webview.window().show();
+            }
+        })
         .setup(|app| {
             let path = idle_storage::default_database_path().ok_or("no data directory")?;
             let mut registry = GameRegistry::default();

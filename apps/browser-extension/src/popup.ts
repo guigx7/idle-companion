@@ -8,6 +8,7 @@ async function render(): Promise<void> {
   const { paused } = await chrome.storage.local.get<{ paused?: boolean }>("paused");
   const { status } = await chrome.storage.session.get<{ status?: Status }>("status");
   toggle.textContent = paused ? "Retomar leitura" : "Pausar leitura";
+  document.body.dataset.state = paused ? "paused" : status?.lastError ? "error" : status?.lastOk ? "on" : "waiting";
   if (paused) {
     state.textContent = "Leitura pausada";
     detail.textContent = "Nada é enviado ao app enquanto estiver pausada.";
