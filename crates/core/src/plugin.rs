@@ -93,6 +93,14 @@ pub trait GamePlugin: Send + Sync {
     fn descriptor(&self) -> GameDescriptor;
     fn capabilities(&self) -> GameCapabilities;
     fn validate_snapshot(&self, snapshot: &RawSnapshot) -> Result<NormalizedSnapshot, GameError>;
+    /// Adds sessions that only show up when comparing with what was already known.
+    fn track(
+        &self,
+        _known: &BTreeMap<String, Section>,
+        _recent: &[ActivitySession],
+        _snapshot: &mut NormalizedSnapshot,
+    ) {
+    }
     fn recommend(&self, context: &AdvisorContext) -> Result<Vec<Recommendation>, GameError>;
 
     fn coverage(&self, _context: &AdvisorContext) -> Vec<FieldCoverage> {

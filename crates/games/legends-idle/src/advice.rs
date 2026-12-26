@@ -580,13 +580,12 @@ impl Advice<'_> {
             };
             let by_gold = self.context.goals.objective_for(&plan.champion_id) == "gold";
             let measured = |z: &crate::hunt::ZoneOption| {
-                z.observed.as_ref().map(|o| {
-                    if by_gold {
-                        o.gold_per_hour
-                    } else {
-                        o.xp_per_hour
-                    }
-                })
+                let seen = z.observed.as_ref().filter(|o| o.reliable)?;
+                if by_gold {
+                    seen.gold_per_hour
+                } else {
+                    Some(seen.xp_per_hour)
+                }
             };
             let low = |z: &crate::hunt::ZoneOption| {
                 measured(z).or(if by_gold {
@@ -598,7 +597,7 @@ impl Advice<'_> {
             };
             let unit = if by_gold { "ouro/h" } else { "XP/h" };
             let Some(now) = measured(current) else {
-                continue; // nothing observed yet: the hunts screen explains what is missing
+                continue; // not measured for long enough: the hunts screen shows what exists
             };
             let better = plan
                 .zones
@@ -608,7 +607,8 @@ impl Advice<'_> {
                 .filter(|(_, v)| *v >= now * MIN_ZONE_GAIN)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((zone, value)) = better {
-                let observed = zone.observed.is_some();
+                let hours = zone.observed.as_ref().filter(|_| measured(zone).is_some());
+                let observed = hours.is_some();
                 let mut rec = self.base(
                     Category::Hunt,
                     if observed {
@@ -627,10 +627,9 @@ impl Advice<'_> {
                     current.name,
                     zone.name,
                     thousands(value),
-                    if observed {
-                        ", medido em sessões suas"
-                    } else {
-                        " ou mais, estimado pelo seu ritmo de abates"
+                    match hours {
+                        Some(o) => format!(", medido em {:.1} h suas", o.hours).replace('.', ","),
+                        None => " ou mais, estimado pelo seu ritmo de caça".into(),
                     }
                 );
                 rec.steps = vec![

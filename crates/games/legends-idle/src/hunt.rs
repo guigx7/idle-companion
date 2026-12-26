@@ -5,11 +5,14 @@ use crate::formulas::*;
 use crate::state::Player;
 use idle_core::{ActivitySession, AdvisorContext};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use ts_rs::TS;
 
 /// Sessions are comparable while the champion is about the same.
 const LEVEL_WINDOW: u32 = 5;
 const MIN_HOURS: f64 = 0.05;
+/// Shorter samples are shown but never decide anything: travel and luck still dominate them.
+pub const RELIABLE_HOURS: f64 = 0.25;
 /// The game suggests another zone from +10 % XP.
 pub const MIN_ZONE_GAIN: f64 = 1.10;
 
@@ -30,11 +33,14 @@ pub struct ObservedRate {
     pub hours: f64,
     pub sessions: u32,
     pub xp_per_hour: f64,
-    pub gold_per_hour: f64,
-    pub kills_per_hour: f64,
+    /// Unknown for hunts seen only out of focus.
+    pub gold_per_hour: Option<f64>,
+    pub kills_per_hour: Option<f64>,
     pub potions_per_hour: Option<f64>,
     #[ts(type = "number")]
     pub last_at: i64,
+    /// Long enough to compare zones.
+    pub reliable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -116,45 +122,42 @@ pub fn observe<'a>(
     sessions: impl Iterator<Item = &'a ActivitySession>,
     level: u32,
 ) -> Option<ObservedRate> {
-    let mut rate = ObservedRate {
-        hours: 0.0,
-        sessions: 0,
-        xp_per_hour: 0.0,
-        gold_per_hour: 0.0,
-        kills_per_hour: 0.0,
-        potions_per_hour: None,
-        last_at: 0,
-    };
-    let (mut potions, mut potion_hours) = (0.0, 0.0);
+    // Metric → (total, hours in which it was measured).
+    let mut totals: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    let (mut hours, mut count, mut last_at) = (0.0, 0, 0);
     for s in sessions {
         let at = s.context.get("level").and_then(|l| l.as_u64()).unwrap_or(0) as u32;
         if at.abs_diff(level) > LEVEL_WINDOW {
             continue;
         }
-        let metric = |k: &str| s.metrics.get(k).copied().unwrap_or(0.0);
-        rate.hours += s.hours();
-        rate.sessions += 1;
-        rate.xp_per_hour += metric("xp");
-        rate.gold_per_hour += metric("gold");
-        rate.kills_per_hour += metric("kills");
-        if let Some(p) = s.metrics.get("potions") {
-            potions += p;
-            potion_hours += s.hours();
+        hours += s.hours();
+        count += 1;
+        last_at = last_at.max(s.last_at);
+        for (metric, value) in &s.metrics {
+            let total = totals.entry(metric).or_default();
+            total.0 += value;
+            total.1 += s.hours();
         }
-        rate.last_at = rate.last_at.max(s.last_at);
     }
-    if rate.hours < MIN_HOURS {
+    if hours < MIN_HOURS {
         return None;
     }
-    for total in [
-        &mut rate.xp_per_hour,
-        &mut rate.gold_per_hour,
-        &mut rate.kills_per_hour,
-    ] {
-        *total /= rate.hours;
-    }
-    rate.potions_per_hour = (potion_hours > 0.0).then_some(potions / potion_hours);
-    Some(rate)
+    let rate = |metric: &str| {
+        totals
+            .get(metric)
+            .filter(|(_, h)| *h >= MIN_HOURS)
+            .map(|(total, h)| total / h)
+    };
+    Some(ObservedRate {
+        hours,
+        sessions: count,
+        xp_per_hour: rate("xp")?,
+        gold_per_hour: rate("gold"),
+        kills_per_hour: rate("kills"),
+        potions_per_hour: rate("potions"),
+        last_at,
+        reliable: hours >= RELIABLE_HOURS,
+    })
 }
 
 pub fn plan(
@@ -170,9 +173,7 @@ pub fn plan(
         .and_then(|m| m.zone_id.as_deref());
     let seen = |zone: &str| {
         observe(
-            context
-                .sessions
-                .iter()
+            crate::pace::without_overlap(&context.sessions)
                 .filter(|s| s.actor_id == champion && s.place_id == zone),
             level,
         )
@@ -208,11 +209,15 @@ pub fn plan(
             let observed = seen(&z.id);
             let estimate = reference
                 .as_ref()
-                .filter(|(r, _)| r.id != z.id && observed.is_none() && fit != ZoneFit::Locked)
+                .filter(|(r, _)| {
+                    r.id != z.id
+                        && !observed.as_ref().is_some_and(|o| o.reliable)
+                        && fit != ZoneFit::Locked
+                })
                 .and_then(|(r, rate)| {
                     let (xp, gold) = per_kill?;
                     let (ref_xp, ref_gold) = yields(r)?;
-                    if rate.kills_per_hour <= 0.0 || ref_xp <= 0.0 || ref_gold <= 0.0 {
+                    if rate.xp_per_hour <= 0.0 || ref_xp <= 0.0 || ref_gold <= 0.0 {
                         return None;
                     }
                     // Two physical bounds: either travel dominates (same kill rate) or fighting does
@@ -225,7 +230,7 @@ pub fn plan(
                     };
                     Some((
                         scale(rate.xp_per_hour, xp, ref_xp),
-                        scale(rate.gold_per_hour, gold, ref_gold),
+                        rate.gold_per_hour.map(|g| scale(g, gold, ref_gold)),
                     ))
                 });
             ZoneOption {
@@ -239,7 +244,7 @@ pub fn plan(
                 gold_per_kill: per_kill.map(|p| p.1),
                 observed,
                 estimated_xp: estimate.map(|e| e.0),
-                estimated_gold: estimate.map(|e| e.1),
+                estimated_gold: estimate.and_then(|e| e.1),
                 relative_danger: here
                     .map(|h| threat(z, level) / threat(h, level).max(1e-9))
                     .filter(|v| v.is_finite()),

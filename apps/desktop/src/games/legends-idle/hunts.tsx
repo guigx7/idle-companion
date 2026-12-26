@@ -32,7 +32,7 @@ export function Hunts() {
             <div className="space-y-6">
               {plan ? <Zones plan={plan} metric={metric} /> : <Note>Este campeão está fora do time. Marque-o como prioridade em Configurações para comparar zonas.</Note>}
               {sessions.length === 0 ? (
-                <Empty title="Nenhuma sessão medida" icon={<Map />}>O jogo só detalha a caçada do campeão em foco. Deixe a aba aberta com {champion(data.names, id ?? "")} em foco para medir.</Empty>
+                <Empty title="Nenhuma sessão medida" icon={<Map />}>Deixe a aba do jogo aberta com {champion(data.names, id ?? "")} caçando. Fora de foco, o app mede só o XP; em foco, também ouro, abates e poções.</Empty>
               ) : <Sessions sessions={sessions} metric={metric} names={data.names} />}
               <Card className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 p-6">
                 <div className="max-w-[56ch]"><h2>Tempo longe do jogo</h2><p className="text-soft">Usado para avisar quando as poções não duram até você voltar. O jogo conta no máximo 12 h.</p></div>
@@ -101,8 +101,8 @@ function Zones({ plan, metric }: { plan: HuntPlan; metric: Metric }) {
                 <span className="mt-1 block">{z.current ? <Badge tone="accent" dot>Caçando aqui</Badge> : <Badge tone={tone}>{locked ? `Abre no nível ${z.opensAt}` : fit}</Badge>}</span>
               </div>
               <div>
-                {seen !== undefined ? (
-                  <><span className="font-medium">{compact(seen)}</span> <span className="text-[13px] text-mute">{unit}</span><span className="mt-1.5 block h-2 rounded-sm bg-accent" style={{ width: share(seen) }} /></>
+                {seen != null ? (
+                  <><span className="font-medium">{compact(seen)}</span> <span className="text-[13px] text-mute">{unit}</span>{z.observed && !z.observed.reliable && <span className="text-[13px] text-mute"> em só {duration(z.observed.hours)}</span>}<span className={cn("mt-1.5 block h-2 rounded-sm bg-accent", !z.observed?.reliable && "opacity-40")} style={{ width: share(seen) }} /></>
                 ) : range ? (
                   <><span className="text-soft">{compact(range[0])} a {compact(range[1])}</span> <span className="text-[13px] text-mute">{unit}</span><span className="relative mt-1.5 block h-2 rounded-sm bg-accent/20" style={{ width: share(range[1]) }}><span className="absolute inset-y-0 right-0 min-w-1.5 rounded-sm border border-accent bg-accent/30" style={{ left: `${(range[0] / Math.max(1, range[1])) * 100}%` }} /></span></>
                 ) : <span className="text-[13px] text-mute">{locked ? "" : "Sem sessão para comparar"}</span>}
@@ -117,7 +117,7 @@ function Zones({ plan, metric }: { plan: HuntPlan; metric: Metric }) {
         })}
       </ul>
       <p className="border-t border-line px-5 py-4 text-[13px] text-mute">
-        A estimativa parte do seu ritmo medido. O mínimo supõe que você demora mais para vencer monstros mais fortes; o máximo, que o deslocamento domina. Confirme caçando alguns minutos.
+        A estimativa parte do seu ritmo medido. O mínimo supõe que você demora mais para vencer monstros mais fortes; o máximo, que o deslocamento domina. O app só recomenda trocar de zona com pelo menos 15 minutos medidos no mesmo nível, com folga de 5. No mapa do jogo, a estrela marca a zona mais alta para o seu nível e a seta verde, o melhor XP por hora do campeão em foco.
       </p>
     </Panel>
   );

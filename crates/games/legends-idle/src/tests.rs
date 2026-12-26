@@ -874,3 +874,130 @@ fn an_empty_material_list_means_zero_and_a_new_format_means_unknown() {
     assert_eq!(vault(json!({"essence-c": {"n": 1}})).materials, None);
     assert_eq!(vault(json!({"essence-new": 4})).materials, None);
 }
+
+fn hunt_session(zone: &str, hours: f64, xp_per_hour: f64) -> ActivitySession {
+    let length = (hours * 3_600_000.0) as Millis;
+    ActivitySession {
+        actor_id: "yone".into(),
+        place_id: zone.into(),
+        started_at: NOW - length,
+        last_at: NOW,
+        metrics: [("xp".to_owned(), xp_per_hour * hours)].into(),
+        context: json!({ "level": 33 }),
+        source: DataSource::Live,
+    }
+}
+
+#[test]
+fn a_few_minutes_of_hunting_never_decide_the_zone() {
+    let game = LegendsIdle::default();
+    let mut ctx = demo();
+    let team = &mut ctx.sections.get_mut("team").unwrap().data;
+    let member = team
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["championId"] == "yone")
+        .unwrap();
+    member["level"] = json!(33);
+    member["hunting"] = json!(true);
+    member["zoneId"] = json!("blue-krugs");
+    let moves = |ctx: &AdvisorContext| {
+        game.recommend(ctx)
+            .unwrap()
+            .into_iter()
+            .any(|r| r.category == Category::Hunt && r.title.contains("mid-lane"))
+    };
+    let mid = hunt_session("mid-lane", 8.0, 206_000.0);
+    ctx.sessions = vec![hunt_session("blue-krugs", 0.053, 160_000.0), mid.clone()];
+    assert!(!moves(&ctx), "three minutes are not evidence");
+    ctx.sessions = vec![hunt_session("blue-krugs", 0.5, 160_000.0), mid];
+    assert!(moves(&ctx), "half an hour is");
+}
+
+fn team_update(at: Millis, focused: bool, level: u32, xp: f64, zone: &str) -> NormalizedSnapshot {
+    normalize(&RawSnapshot {
+        game_id: GAME_ID.into(),
+        schema_version: SCHEMA,
+        account_key: "a".into(),
+        display_name: None,
+        event_id: at.to_string(),
+        captured_at: at,
+        source: DataSource::Live,
+        sections: [(
+            "team".to_owned(),
+            json!([{ "championId": "yasuo", "level": level, "xp": xp, "xpToLevel": 1000.0,
+                     "hunting": true, "focused": focused, "zoneId": zone }]),
+        )]
+        .into(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn champions_out_of_focus_are_measured_by_their_xp() {
+    let mut known = BTreeMap::new();
+    let mut sessions: Vec<ActivitySession> = vec![];
+    let mut feed = |mut update: NormalizedSnapshot| {
+        crate::pace::track(&known, &sessions, &mut update);
+        known = update.sections.clone();
+        for s in update.sessions {
+            sessions.retain(|o| o.started_at != s.started_at);
+            sessions.push(s);
+        }
+        sessions.clone()
+    };
+    feed(team_update(NOW, false, 34, 100.0, "blue-krugs"));
+    feed(team_update(NOW + 60_000, false, 34, 400.0, "blue-krugs"));
+    let two = feed(team_update(NOW + 120_000, false, 34, 900.0, "blue-krugs"));
+    assert_eq!(two.len(), 1);
+    assert_eq!(two[0].metrics["xp"], 800.0);
+    assert_eq!(two[0].last_at - two[0].started_at, 120_000);
+    // Level up: the rest of the old level plus what the new one shows.
+    let up = feed(team_update(NOW + 180_000, false, 35, 50.0, "blue-krugs"));
+    assert_eq!(up.last().unwrap().metrics["xp"], 150.0);
+    // Another zone, a long silence and focus never extend a measurement.
+    let n = up.len();
+    assert_eq!(
+        feed(team_update(NOW + 240_000, false, 35, 90.0, "mid-lane")).len(),
+        n
+    );
+    assert_eq!(
+        feed(team_update(NOW + 9_240_000, false, 35, 95.0, "mid-lane")).len(),
+        n
+    );
+    assert_eq!(
+        feed(team_update(NOW + 9_250_000, true, 35, 99.0, "mid-lane")).len(),
+        n
+    );
+
+    // The game's own report includes that time: nothing is counted twice.
+    let mut report = hunt_session("blue-krugs", 1.0, 1.0);
+    report.actor_id = "yasuo".into();
+    report.last_at = NOW + 120_000;
+    let all = [two[0].clone(), report];
+    assert_eq!(crate::pace::without_overlap(&all).count(), 1);
+    assert_eq!(crate::pace::without_overlap(&all[..1]).count(), 1);
+}
+
+#[test]
+fn excess_critical_chance_and_the_q_count_for_yasuo_and_yone() {
+    use crate::model::{ChampionModel, Modifiers, Target};
+    let ctx = demo();
+    let (catalog, mut player) = load(&ctx);
+    player.telemetry.clear();
+    let gain = |id: &str, key: &str, from: f64, to: f64| {
+        let model = ChampionModel::build(&catalog, &player, id, Target::default()).unwrap();
+        let with = |value: f64| {
+            let mut stats = model.base.clone();
+            stats.insert(key.into(), value);
+            model.evaluate(&stats, &Modifiers::default()).damage
+        };
+        with(to) / with(from)
+    };
+    assert!(
+        gain("yone", "critChance", 0.5, 0.7) > 1.0,
+        "excess becomes damage"
+    );
+    assert!(gain("yone", "attackSpeed", 0.7, 1.0) > 1.0);
+}

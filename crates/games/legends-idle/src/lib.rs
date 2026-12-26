@@ -9,6 +9,7 @@ mod hunt;
 mod inventory;
 mod model;
 mod ornn;
+mod pace;
 mod state;
 mod talents;
 #[cfg(test)]
@@ -140,6 +141,15 @@ impl GamePlugin for LegendsIdle {
         state::normalize(snapshot)
     }
 
+    fn track(
+        &self,
+        known: &std::collections::BTreeMap<String, Section>,
+        recent: &[ActivitySession],
+        snapshot: &mut NormalizedSnapshot,
+    ) {
+        pace::track(known, recent, snapshot);
+    }
+
     fn recommend(&self, context: &AdvisorContext) -> Result<Vec<Recommendation>, GameError> {
         let catalog = self.catalog(&context.knowledge);
         let player = Player::load(context, &catalog);
@@ -203,9 +213,7 @@ impl GamePlugin for LegendsIdle {
                 json(&views::HuntView {
                     names: names(),
                     plans,
-                    sessions: context
-                        .sessions
-                        .iter()
+                    sessions: pace::without_overlap(&context.sessions)
                         .take(200)
                         .map(views::session_view)
                         .collect(),

@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 /// Larger than any real account export, small enough to bound memory.
 pub const MAX_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
+/// Enough to find the open session of every active champion.
+const RECENT_SESSIONS: u32 = 32;
 const MAX_SECTIONS: usize = 64;
 const MAX_CLOCK_SKEW_MS: Millis = 10 * 60 * 1000;
 
@@ -44,7 +46,16 @@ pub fn ingest(
     raw: &RawSnapshot,
     allowed: &[DataSource],
 ) -> Result<Ingest, SyncError> {
-    Ok(storage.apply_snapshot(&check(registry, raw, allowed)?)?)
+    let mut snapshot = check(registry, raw, allowed)?;
+    let profile = stable_id(&[&raw.game_id, &raw.account_key]);
+    if raw.source == DataSource::Live
+        && let Some(plugin) = registry.get(&raw.game_id)
+    {
+        let known = storage.sections(&profile)?;
+        let recent = storage.sessions(&profile, RECENT_SESSIONS)?;
+        plugin.track(&known, &recent, &mut snapshot);
+    }
+    Ok(storage.apply_snapshot(&snapshot)?)
 }
 
 fn check(

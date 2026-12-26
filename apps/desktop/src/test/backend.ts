@@ -66,7 +66,7 @@ const hunts: HuntView = {
   plans: [{
     championId: "yone", level: 18, hoursToLevel: 2,
     zones: [
-      { zoneId: "mid", name: "Rota do Meio", levels: [15, 45], opensAt: 13, fit: "ideal", current: true, xpPerKill: 10, goldPerKill: 1, estimatedXp: null, estimatedGold: null, relativeDanger: 1, killsPerItem: null, observed: { hours: 1, sessions: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, potionsPerHour: null, lastAt: now } },
+      { zoneId: "mid", name: "Rota do Meio", levels: [15, 45], opensAt: 13, fit: "ideal", current: true, xpPerKill: 10, goldPerKill: 1, estimatedXp: null, estimatedGold: null, relativeDanger: 1, killsPerItem: null, observed: { hours: 1, sessions: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, potionsPerHour: null, lastAt: now, reliable: true } },
       { zoneId: "krugs", name: "Krugs", levels: [30, 60], opensAt: 18, fit: "dangerous", current: false, xpPerKill: 20, goldPerKill: 1, estimatedXp: [900, 2400], estimatedGold: [100, 400], relativeDanger: 2, killsPerItem: null, observed: null },
     ],
   }],

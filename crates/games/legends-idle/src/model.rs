@@ -68,6 +68,8 @@ pub struct ChampionModel<'a> {
     base_ad: f64,
     calibration: BTreeMap<String, f64>,
     constant_damage: f64,
+    /// Attack damage from excess critical chance already inside `base`.
+    counted_overflow: f64,
     physical_taken: f64,
     pub target: Target,
     /// Attributes were rebuilt from the wiki because the game only shows the focused champion's.
@@ -176,11 +178,15 @@ impl<'a> ChampionModel<'a> {
             base_attack_speed,
             calibration: BTreeMap::new(),
             constant_damage: 0.0,
+            counted_overflow: 0.0,
             physical_taken: 0.5,
             target,
             derived,
             calibrated: false,
         };
+        if !derived {
+            model.counted_overflow = model.overflow_damage(&model.base);
+        }
         if let Some(telemetry) = player.telemetry.get(champion_id) {
             model.calibrate(telemetry);
         }
@@ -226,8 +232,40 @@ impl<'a> ChampionModel<'a> {
         self.calibrated = true;
     }
 
+    /// Yasuo and Yone share the critical chance and Q rules — `/campeoes/yasuo`, `/campeoes/yone`.
+    fn is_windborn(&self) -> bool {
+        matches!(self.champion.id.as_str(), "yasuo" | "yone")
+    }
+
+    fn crit_factor(&self) -> f64 {
+        if self.is_windborn() { 2.0 } else { 1.0 }
+    }
+
+    /// Each 1 % of doubled critical chance above 100 % becomes 0.5 attack damage at level 1.
+    fn overflow_damage(&self, stats: &Stats) -> f64 {
+        if !self.is_windborn() {
+            return 0.0;
+        }
+        let excess = (get(stats, "critChance") * self.crit_factor() - 1.0).max(0.0);
+        excess * 100.0 * 0.5 * screen_scale(self.level)
+    }
+
+    /// Abilities shortened by attack speed instead of haste. The pages publish the shortest
+    /// cooldown and the attack speed that reaches it; the path in between is assumed linear.
+    fn attack_speed_cooldown(&self, slot: &str, attack_speed: f64) -> Option<f64> {
+        let (full_at, shortest) = match (self.champion.id.as_str(), slot) {
+            ("yasuo", "q") => (1.5, 1.33 / 4.0),
+            ("yone", "q") => (1.38, 1.33 / 4.0),
+            ("yone", "w") => (1.17, 6.0 / 14.0),
+            _ => return None,
+        };
+        let start = self.base_attack_speed;
+        let progress = ((attack_speed - start) / (full_at - start)).clamp(0.0, 1.0);
+        Some(1.0 - progress * (1.0 - shortest))
+    }
+
     fn sources(&self, stats: &Stats, mods: &Modifiers) -> BTreeMap<String, f64> {
-        let ad = get(stats, "ad");
+        let ad = get(stats, "ad") + self.overflow_damage(stats) - self.counted_overflow;
         let ap = get(stats, "ap");
         let physical = damage_through(
             self.target.armor,
@@ -239,13 +277,7 @@ impl<'a> ChampionModel<'a> {
             get(stats, "magicPenPct"),
             get(stats, "magicPen"),
         );
-        // `/formulas/interacoes#critico`: these champions count critical chance twice.
-        let crit_factor = if matches!(self.champion.id.as_str(), "yasuo" | "yone") {
-            2.0
-        } else {
-            1.0
-        };
-        let crit = (get(stats, "critChance") * crit_factor).clamp(0.0, 1.0);
+        let crit = (get(stats, "critChance") * self.crit_factor()).clamp(0.0, 1.0);
         let crit_damage = get(stats, "critDamage").max(1.0);
         let boost = |source: &str| mods.damage.get(source).copied().unwrap_or(1.0);
         let mut out = BTreeMap::new();
@@ -270,12 +302,18 @@ impl<'a> ChampionModel<'a> {
             if rank == 0 || cooldown <= 0.0 {
                 continue;
             }
+            // Their Q crits like a basic attack, on the attack damage part only.
+            let ability_crit = if self.is_windborn() && ability.slot == "q" {
+                1.0 + crit * (crit_damage - 1.0)
+            } else {
+                1.0
+            };
             let hit: f64 = ability
                 .damage
                 .iter()
                 .map(|part| {
                     let raw = at_rank(&part.flat, rank)
-                        + at_rank(&part.ad, rank) * ad
+                        + at_rank(&part.ad, rank) * ad * ability_crit
                         + at_rank(&part.bonus_ad, rank) * (ad - self.base_ad).max(0.0)
                         + at_rank(&part.ap, rank) * ap;
                     raw * match part.kind.as_str() {
@@ -285,7 +323,11 @@ impl<'a> ChampionModel<'a> {
                     }
                 })
                 .sum();
-            let cd = cooldown * haste * mods.cooldown.get(&ability.slot).copied().unwrap_or(1.0);
+            let shortened = self
+                .attack_speed_cooldown(&ability.slot, get(stats, "attackSpeed"))
+                .unwrap_or(haste);
+            let cd =
+                cooldown * shortened * mods.cooldown.get(&ability.slot).copied().unwrap_or(1.0);
             out.insert(
                 ability.slot.clone(),
                 hit * self.factors.ability / cd.max(0.25) * boost(&ability.slot),
