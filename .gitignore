@@ -6,3 +6,4 @@ dist/
 /private/
 apps/desktop/src-tauri/gen/
 .env*
+bindings/

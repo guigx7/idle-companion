@@ -1,0 +1,13 @@
+{
+  "name": "idle-companion",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.13.1",
+  "scripts": {
+    "dev": "pnpm --filter @idle-companion/desktop tauri dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "contracts": "cargo test -q --workspace export_bindings"
+  }
+}

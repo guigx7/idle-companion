@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Idle Companion</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { width: 280px; margin: 0; padding: 16px; background: #14171c; color: #e8eaed; font: 14px/1.45 system-ui, sans-serif; }
+      h1 { margin: 0 0 8px; font-size: 15px; }
+      p { margin: 0 0 12px; color: #a9b0ba; }
+      button { width: 100%; padding: 8px; border: 1px solid #3a414c; border-radius: 6px; background: #20252d; color: inherit; font: inherit; cursor: pointer; }
+      button:hover { background: #2a303a; }
+      button:focus-visible { outline: 2px solid #f0b45a; outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <h1 id="state">Verificando…</h1>
+    <p id="detail"></p>
+    <button id="toggle" type="button"></button>
+    <script src="popup.js"></script>
+  </body>
+</html>
