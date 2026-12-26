@@ -1,106 +1,112 @@
 import type { ChampionSummary, Overview } from "@idle-companion/game-contracts";
 import { useState } from "react";
-import { Fact, Loaded, Meter, Note, Panel, Screen } from "@/components/common";
+import { Card, Loaded, Meter, Panel, Screen, Stats } from "@/components/common";
+import { Picture } from "@/components/picture";
 import { RecommendationList } from "@/components/recommendations";
+import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ago, compact, duration, int, UNKNOWN } from "@/lib/format";
 import { useGoals, useNow, useRecommendations } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import { champion, useObjectives, useOverview, zone } from "./labels";
+import { LevelRing, Portrait, useArt, ZoneArt } from "./shared";
 
-export function status(c: ChampionSummary, now: number): { text: string; tone: "good" | "bad" | "soft" } {
+export function status(c: ChampionSummary, now: number): { text: string; tone: Tone } {
   const team = c.team;
-  if (!team) return { text: "Fora do time", tone: "soft" };
+  if (!team) return { text: "Fora do time", tone: "neutral" };
   if (team.deadUntil > now) return { text: "Derrotado, voltando", tone: "bad" };
-  if (!team.hunting) return { text: "Parado", tone: "bad" };
-  if ((team.restUntil ?? 0) > now) return { text: "Descansando", tone: "soft" };
+  if (!team.hunting) return { text: "Parado", tone: "warn" };
+  if ((team.restUntil ?? 0) > now) return { text: "Descansando", tone: "neutral" };
   return { text: "Caçando", tone: "good" };
 }
-const TONE = { good: "text-good", bad: "text-bad", soft: "text-soft" };
 
-function Slot({ c, data }: { c: ChampionSummary; data: Overview }) {
-  const go = useUi((s) => s.go);
+export function TeamCard({ c, data, onOpen }: { c: ChampionSummary; data: Overview; onOpen: () => void }) {
   const now = useNow();
   const team = c.team!;
   const { text, tone } = status(c, now);
   return (
-    <li className="border-t border-line py-3 first:border-0 first:pt-0">
-      <div className="flex items-baseline justify-between gap-2">
-        <button type="button" className="font-semibold hover:underline" onClick={() => go("champions", c.id)}>{champion(data.names, c.id)}</button>
-        <span className={`text-[13px] ${TONE[tone]}`}>{text}</span>
+    <Card className="relative overflow-hidden transition-colors hover:border-line-strong">
+      <ZoneArt id={team.zoneId} className="h-20" />
+      <span aria-hidden className="absolute inset-x-0 top-0 h-20 bg-linear-to-b from-transparent to-card" />
+      <div className="relative -mt-9 px-5 pb-5">
+        <div className="flex items-end gap-3.5">
+          <LevelRing c={c} />
+          <div className="min-w-0 flex-1 pb-1">
+            <button type="button" className="block max-w-full truncate text-[16px] leading-6 font-semibold tracking-[-0.02em] after:absolute after:inset-0" onClick={onOpen}>{champion(data.names, c.id)}</button>
+            <span className="block truncate text-[13px] text-mute">{team.zoneId ? zone(data.names, team.zoneId) : "Na Fonte"}</span>
+          </div>
+          <Badge tone={tone} dot className="mb-1.5">{text}</Badge>
+        </div>
+        <Meter className="mt-4" label="Vida" value={team.hp} max={team.maxHp} tone={team.hp / team.maxHp < 0.35 ? "bad" : "good"} />
+        <div className="mt-2.5 flex justify-between text-[13px] text-mute">
+          <span>{c.hoursToLevel !== null ? `Nível ${c.level + 1} em ${duration(c.hoursToLevel)}` : "Sem ritmo medido"}</span>
+          {c.rate && <span className="text-soft">{compact(c.rate.xpPerHour)} XP/h</span>}
+        </div>
       </div>
-      <p className="mb-2 text-[13px] text-soft">Nível {c.level}{team.zoneId && ` em ${zone(data.names, team.zoneId)}`}</p>
-      <div className="space-y-1.5">
-        <Meter label="Vida" value={team.hp} max={team.maxHp} tone={team.hp / team.maxHp < 0.35 ? "bad" : "good"} />
-        <Meter label="Experiência" value={team.xp} max={team.xpToLevel} />
-      </div>
-      <p className="mt-1.5 text-[13px] text-soft">
-        {c.hoursToLevel !== null ? `Próximo nível em cerca de ${duration(c.hoursToLevel)}` : "Sem ritmo medido nesta zona"}
-      </p>
-    </li>
+    </Card>
   );
 }
+
+const coin = (src: string) => <Picture src={src} size={20} className="[image-rendering:auto]" />;
 
 export function Dashboard() {
   const overview = useOverview();
   const recommendations = useRecommendations();
   const objectives = useObjectives();
+  const art = useArt();
   const { goals, update } = useGoals();
   const go = useUi((s) => s.go);
+  const now = useNow();
   const [filter, setFilter] = useState("");
   return (
     <Loaded query={overview}>
       {(data) => {
+        const { account } = data;
         const team = data.champions.filter((c) => c.team);
-        const free = Math.max(0, (data.account.openSlots ?? 0) - team.length);
+        const free = Math.max(0, (account.openSlots ?? 0) - team.length);
         const items = (recommendations.data ?? []).filter((t) => !filter || t.recommendation.championIds.includes(filter));
-        const seen = team[0]?.seenAt;
+        const missions = data.missions.filter((m) => !m.mission.claimed).sort((a, b) => b.mission.progress / b.mission.target - a.mission.progress / a.mission.target);
         return (
           <Screen title="O que fazer agora"
             actions={
-              <div className="flex gap-3">
-                <Select showLabel label="Objetivo" className="w-48" value={goals?.objective || "balanced"} options={objectives} onChange={(objective) => update({ objective })} />
-                <Select showLabel label="Mostrar" className="w-44" value={filter} onChange={setFilter}
-                  options={[["", "Conta inteira"], ...team.map((c) => [c.id, champion(data.names, c.id)] as const)]} />
-              </div>
+              <>
+                <Select label="Objetivo" prefix="Objetivo" className="w-52" value={goals?.objective || "balanced"} options={objectives} onChange={(objective) => update({ objective })} />
+                <Select label="Mostrar" className="w-48" value={filter} onChange={setFilter}
+                  options={[["", "Conta inteira"], ...team.map((c) => [c.id, champion(data.names, c.id), <Portrait key={c.id} id={c.id} size={21} />] as const)]} />
+              </>
             }>
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
-              <div>
+            <Stats items={[
+              { label: "Ouro", value: compact(account.gold), title: int(account.gold), icon: coin("stat/Gold") },
+              { label: "Poções de Vida", value: int(data.potions), icon: coin("item/health-potion") },
+              { label: "Mochila", value: account.bagSize === null ? UNKNOWN : <>{int(account.bagUsed)}<span className="text-mute"> / {int(account.bagSize)}</span></>, icon: coin("item/runic-compass-gear") },
+              { label: "Time", value: account.openSlots === null ? int(team.length) : <>{team.length}<span className="text-mute"> / {account.openSlots}</span></>, icon: coin("stat/Attack_damage") },
+            ]} />
+            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_332px]">
+              <div className="space-y-4">
                 {!data.knowledgeReady && (
-                  <Panel className="mb-4 flex items-center justify-between gap-4">
-                    <Note kind="warn">Sem a base de conhecimento, equipamentos, talentos e Ornn ficam sem cálculo.</Note>
-                    <Button size="sm" onClick={() => go("knowledge")}>Baixar base</Button>
-                  </Panel>
+                  <Card className="flex items-center justify-between gap-4 p-5">
+                    <p>Sem a base de conhecimento, equipamentos, talentos e Ornn ficam sem cálculo.</p>
+                    <Button variant="primary" size="sm" onClick={() => go("knowledge")}>Baixar base</Button>
+                  </Card>
                 )}
                 <Loaded query={recommendations}>
-                  {() => <RecommendationList highlight items={items} name={(id) => champion(data.names, id)} empty="Nenhuma melhoria encontrada com os dados atuais. A lista muda sozinha quando algo mudar no jogo." />}
+                  {() => <RecommendationList highlight items={items} art={art} empty="Nenhuma melhoria encontrada com os dados atuais. A lista muda sozinha quando algo mudar no jogo." />}
                 </Loaded>
               </div>
-              <aside className="space-y-6">
-                <Panel>
-                  <h2 className="mb-3">Time</h2>
-                  {team.length === 0 ? <p className="text-soft">O time aparece quando há uma caçada na tela do jogo.</p> : <ul>{team.map((c) => <Slot key={c.id} c={c} data={data} />)}</ul>}
-                  {free > 0 && <p className="border-t border-line pt-3 text-warn">{free === 1 ? "1 vaga livre" : `${free} vagas livres`}</p>}
-                  {seen && <p className="mt-2 text-[13px] text-soft">Lido {ago(seen)}</p>}
-                </Panel>
-                <Panel>
-                  <h2 className="mb-3">Conta</h2>
-                  <dl className="grid grid-cols-2 gap-3">
-                    <Fact label="Ouro" title={int(data.account.gold)}>{compact(data.account.gold)}</Fact>
-                    <Fact label="Poções de Vida">{int(data.potions)}</Fact>
-                    <Fact label="Mochila">{data.account.bagSize === null ? UNKNOWN : `${int(data.account.bagUsed)} de ${int(data.account.bagSize)}`}</Fact>
-                    <Fact label="Vagas no time">{int(data.account.openSlots)}</Fact>
-                  </dl>
-                </Panel>
-                {data.missions.length > 0 && (
-                  <Panel>
-                    <h2 className="mb-3">Missões</h2>
-                    <ul className="space-y-3">
-                      {data.missions.filter((m) => !m.mission.claimed).slice(0, 6).map(({ label, mission }) => (
+              <aside className="space-y-4">
+                {team.length === 0 && <Panel title="Time"><p className="text-soft">O time aparece quando há uma caçada na tela do jogo.</p></Panel>}
+                {team.map((c) => <TeamCard key={c.id} c={c} data={data} onOpen={() => go("champions", c.id)} />)}
+                {free > 0 && (
+                  <div className="rounded-xl border border-dashed border-line-strong px-5 py-4 text-soft">{free === 1 ? "1 vaga livre no time" : `${free} vagas livres no time`}</div>
+                )}
+                {missions.length > 0 && (
+                  <Panel title="Missões" aside={team[0]?.seenAt && `Lido ${ago(team[0].seenAt, now)}`}>
+                    <ul className="space-y-4">
+                      {missions.slice(0, 5).map(({ label, mission }) => (
                         <li key={mission.id}>
-                          <p className="mb-1 first-letter:uppercase">{label}</p>
-                          <Meter label={label} value={mission.progress} max={mission.target} tone={mission.progress >= mission.target ? "good" : "steel"} />
+                          <div className="mb-1.5 flex justify-between gap-3"><span className="first-letter:uppercase">{label}</span><span className="text-mute">{Math.min(100, Math.floor((mission.progress / mission.target) * 100))}%</span></div>
+                          <Meter label={label} value={mission.progress} max={mission.target} tone={mission.progress >= mission.target ? "good" : "ink"} />
                         </li>
                       ))}
                     </ul>

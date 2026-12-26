@@ -1,44 +1,46 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { Select as Primitive } from "radix-ui";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 interface Props<T extends string> {
   label: string;
   value: T;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, string, ReactNode?])[];
   onChange: (value: T) => void;
-  showLabel?: boolean;
   className?: string;
+  /** Text before the value, for filters whose value alone is ambiguous. */
+  prefix?: string;
 }
 
 /** Radix forbids empty values, so "all" style options use this marker. */
 const EMPTY = "__empty";
 
-export function Select<T extends string>({ label, value, options, onChange, showLabel, className }: Props<T>) {
+export function Select<T extends string>({ label, value, options, onChange, className, prefix }: Props<T>) {
+  const icon = options.find(([id]) => id === value)?.[2];
   return (
-    <div className={cn("min-w-0", className)}>
-      {showLabel && <span className="mb-1 block text-[13px] text-soft">{label}</span>}
-      <Primitive.Root value={value || EMPTY} onValueChange={(v) => onChange((v === EMPTY ? "" : v) as T)}>
-        <Primitive.Trigger
-          aria-label={label}
-          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-line bg-panel px-3 text-left hover:border-soft"
-        >
+    <Primitive.Root value={value || EMPTY} onValueChange={(v) => onChange((v === EMPTY ? "" : v) as T)}>
+      <Primitive.Trigger aria-label={label}
+        className={cn("flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-card px-3 text-left shadow-card transition-colors hover:border-line-strong data-[state=open]:border-line-strong", className)}>
+        <span className="flex min-w-0 items-center gap-2">
+          {icon}
+          {prefix && <span className="shrink-0 text-mute">{prefix}</span>}
           <span className="truncate"><Primitive.Value /></span>
-          <Primitive.Icon><ChevronDown className="size-4 text-soft" /></Primitive.Icon>
-        </Primitive.Trigger>
-        <Primitive.Portal>
-          <Primitive.Content position="popper" sideOffset={4} className="z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-md border border-line bg-raised shadow-xl shadow-black/40">
-            <Primitive.Viewport className="p-1">
-              {options.map(([id, text]) => (
-                <Primitive.Item key={id || EMPTY} value={id || EMPTY} className="flex cursor-pointer items-center justify-between gap-4 rounded px-2.5 py-1.5 outline-none data-highlighted:bg-line">
-                  <Primitive.ItemText>{text}</Primitive.ItemText>
-                  <Primitive.ItemIndicator><Check className="size-4 text-brass" /></Primitive.ItemIndicator>
-                </Primitive.Item>
-              ))}
-            </Primitive.Viewport>
-          </Primitive.Content>
-        </Primitive.Portal>
-      </Primitive.Root>
-    </div>
+        </span>
+        <Primitive.Icon><ChevronsUpDown className="size-3.5 text-mute" /></Primitive.Icon>
+      </Primitive.Trigger>
+      <Primitive.Portal>
+        <Primitive.Content position="popper" sideOffset={6} className="z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) animate-pop overflow-hidden rounded-xl border border-line bg-card shadow-float">
+          <Primitive.Viewport className="p-1.5">
+            {options.map(([id, text, art]) => (
+              <Primitive.Item key={id || EMPTY} value={id || EMPTY} className="flex min-h-9 cursor-pointer items-center justify-between gap-6 rounded-md px-2.5 py-1.5 outline-none data-highlighted:bg-inset">
+                <span className="flex items-center gap-2">{art}<Primitive.ItemText>{text}</Primitive.ItemText></span>
+                <Primitive.ItemIndicator><Check className="size-4" /></Primitive.ItemIndicator>
+              </Primitive.Item>
+            ))}
+          </Primitive.Viewport>
+        </Primitive.Content>
+      </Primitive.Portal>
+    </Primitive.Root>
   );
 }

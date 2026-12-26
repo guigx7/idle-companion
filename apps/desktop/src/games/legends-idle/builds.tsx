@@ -1,47 +1,45 @@
 import type { Blocker, BuildView, GearPlan, Item, Simulation, TalentNode, TalentPlan, TargetItem, Tree } from "@idle-companion/game-contracts";
-import { RotateCcw, Undo2 } from "lucide-react";
+import { ArrowRight, Check, Lock, RotateCcw, Shield, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { cell, Empty, Fact, Loaded, Note, Panel, Screen, Site, Table } from "@/components/common";
+import { Card, Empty, Fact, Loaded, Meter, Note, Panel, Screen, Site, Stats } from "@/components/common";
+import { Picture } from "@/components/picture";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { change, dec, int } from "@/lib/format";
 import { useGoals, useView } from "@/lib/queries";
 import { champion, useObjectives, zone } from "./labels";
-import { ChampionPicker, ItemName, statLine, useChampion } from "./shared";
+import { ChampionPicker, ItemLine, ItemTile, useChampion } from "./shared";
 
 const HORIZONS = [["0", "Só os pontos livres"], ["5", "Próximos 5 pontos"], ["10", "Próximos 10 pontos"], ["25", "Próximos 25 pontos"]] as const;
 
 export function Builds() {
-  const { id, names } = useChampion();
+  const { id } = useChampion();
   const objectives = useObjectives();
   const { goals } = useGoals();
   const [objective, setObjective] = useState("");
   const [horizon, setHorizon] = useState<(typeof HORIZONS)[number][0]>("10");
   const [path, setPath] = useState("");
   const query = useView<BuildView>("build", { championId: id, objective: objective || null, horizon: Number(horizon), path: path === "" ? null : Number(path) }, Boolean(id));
-  if (!id) return <Screen title="Builds"><Empty title="Nenhum campeão lido">Abra o jogo com a extensão ativa ou veja a demonstração em Conexão.</Empty></Screen>;
+  if (!id) return <Screen title="Builds"><Empty title="Nenhum campeão lido" icon={<Shield />}>Abra o jogo com a extensão ativa ou veja a demonstração em Conexão.</Empty></Screen>;
   const goalLabel = objectives.find(([o]) => o === (goals?.actorObjectives[id] ?? goals?.objective ?? "balanced"))?.[1] ?? "Balanceado";
   return (
     <Screen title="Builds" lead="O que está equipado, o melhor que você já tem e o conjunto que o caminho de talentos pede."
-      actions={
-        <div className="flex gap-3">
-          <ChampionPicker />
-          <Select label="Objetivo" className="w-56" value={objective} onChange={setObjective} options={[["", `Da conta: ${goalLabel}`], ...objectives]} />
-        </div>
-      }>
+      actions={<><ChampionPicker /><Select label="Objetivo" className="w-56" value={objective} onChange={setObjective} options={[["", `Da conta: ${goalLabel}`], ...objectives]} /></>}>
       <Loaded query={query}>
         {(data) => (
           <Tabs tabs={[
             ["gear", "Equipamento", data.gear ? <Gear key="g" plan={data.gear} target={data.target} names={data.names} /> : <Empty key="g" title="Sem cálculo de equipamento">Baixe a base de conhecimento e leia a mochila para comparar.</Empty>],
             ["talents", "Próximos talentos", (
               <div key="t">
-                <div className="mb-5 flex gap-3">
+                <div className="mb-6 flex gap-2">
                   <Select label="Horizonte" className="w-56" value={horizon} onChange={setHorizon} options={HORIZONS} />
                   <Select label="Caminho" className="w-56" value={path} onChange={setPath} options={[["", "Caminho sugerido"], ...(data.tree?.paths.map((p, i) => [String(i), p.name] as const) ?? [])]} />
                 </div>
-                {data.talents ? <Talents plan={data.talents} /> : <Empty title="Árvore ainda não lida">O jogo só envia a árvore do campeão em foco. Mude o foco para {champion(names, id)} e recarregue a página do jogo.</Empty>}
+                {data.talents ? <Talents plan={data.talents} tree={data.tree} /> : <Empty title="Árvore ainda não lida">Abra a mochila no jogo (tecla I): os talentos de todo o time vêm junto.</Empty>}
               </div>
             )],
             ["simulator", "Simulador", data.tree ? <Simulator key={id} tree={data.tree} championId={id} /> : <Empty key="s" title="Sem a árvore">Baixe a base de conhecimento para simular.</Empty>],
@@ -52,56 +50,55 @@ export function Builds() {
   );
 }
 
-function ItemCell({ item }: { item: Item | undefined }) {
-  return item ? <><ItemName item={item} /><span className="block text-[13px] text-soft">{statLine(item)}</span></> : <span className="text-soft">Vazio</span>;
-}
-
 function Gear({ plan, target, names }: { plan: GearPlan; target: TargetItem[]; names: BuildView["names"] }) {
-  // Pair each slot with what replaces it, keeping the rest in place.
-  const removed = new Map(plan.swaps.flatMap((s) => (s.remove ? [[s.remove.id, s.add] as const] : [])));
-  const added = plan.swaps.filter((s) => !s.remove).map((s) => s.add);
-  const rows: [Item | undefined, Item | undefined][] = [
-    ...plan.current.map((i) => [i, removed.get(i.id) ?? i] as [Item, Item]),
-    ...added.map((i) => [undefined, i] as [undefined, Item]),
-  ];
+  const removed = new Set(plan.swaps.flatMap((s) => (s.remove ? [s.remove.id] : [])));
+  const kept = plan.current.filter((i) => !removed.has(i.id));
   const unknown = [...new Set(plan.swaps.flatMap((s) => s.unevaluated))];
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap gap-10">
-        <Fact label="Dano com o melhor disponível">{change(plan.damageChange)}</Fact>
-        <Fact label="Resistência a dano">{change(plan.enduranceChange)}</Fact>
-        <Fact label="Origem">{plan.calibrated ? "Calibrado pelas suas caçadas" : "Estimado pela wiki"}</Fact>
-      </div>
-      <Table head={["Equipado", "Melhor que você tem", "Ganho"]}>
-        {rows.map(([now, best], i) => {
-          const swap = plan.swaps.find((s) => s.add.id === best?.id);
-          return (
-            <tr key={now?.id ?? best?.id ?? i} className={cn(swap && "bg-panel")}>
-              <td className={`${cell} pl-3`}><ItemCell item={now} /></td>
-              <td className={cell}>{swap ? <ItemCell item={best} /> : <span className="text-soft">Manter</span>}</td>
-              <td className={cell}>{swap ? change(swap.gain) : ""}{swap?.takenFrom && <span className="block text-[13px] text-warn">Está com {champion(names, swap.takenFrom)}</span>}</td>
-            </tr>
-          );
-        })}
-      </Table>
-      {unknown.length > 0 && <Note kind="warn">Efeitos fora da conta: {unknown.join("; ")}.</Note>}
-      {plan.derivedStats && <Note kind="warn">Atributos deste campeão calculados pela wiki, sem os talentos. O jogo só envia a ficha do campeão em foco.</Note>}
-      <div>
-        <h2 className="mb-1">Conjunto alvo</h2>
-        <p className="mb-3 text-soft">Itens que a wiki associa ao caminho de talentos.</p>
-        {target.length === 0 ? <p className="text-soft">Nenhum conjunto definido para este caminho.</p> : (
-          <Table head={["Item", "Você tem", "Começa a cair", "Onde cai"]}>
-            {target.map((t) => (
-              <tr key={t.id}>
-                <td className={cell}><Site url={t.url}>{t.name}</Site>{t.special.length > 0 && <span className="block text-[13px] text-soft">{t.special.join(", ")} (não calculado)</span>}</td>
-                <td className={cell}>{t.owned ? <ItemName item={t.owned} /> : "Não"}</td>
-                <td className={cell}>Faixa {t.firstBand}</td>
-                <td className={cell}>{t.zones.length ? t.zones.map((z) => zone(names, z)).join(", ") : t.firstZone ? `Nenhuma zona aberta. A primeira é ${zone(names, t.firstZone)}` : "Não cai em zonas"}</td>
-              </tr>
+    <div className="space-y-6">
+      <Stats items={[
+        { label: "Dano com o melhor disponível", value: change(plan.damageChange) },
+        { label: "Resistência a dano", value: change(plan.enduranceChange) },
+        { label: "Trocas sugeridas", value: plan.swaps.length, hint: plan.calibrated ? "Calibrado pelas suas caçadas" : "Estimado pela wiki" },
+      ]} />
+      {plan.swaps.length > 0 && (
+        <Panel title="Troque agora" className="p-0">
+          <ul>
+            {plan.swaps.map((s) => (
+              <li key={s.add.id} className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)_72px] items-center gap-5 border-t border-line px-5 py-4 first:border-0">
+                {s.remove ? <span className="opacity-65"><ItemLine item={s.remove} /></span> : <span className="flex items-center gap-3.5 text-mute"><ItemTile item={undefined} /> Espaço livre</span>}
+                <ArrowRight aria-label="por" className="size-4 text-mute" />
+                <span><ItemLine item={s.add} />{s.takenFrom && <span className="mt-1.5 block text-[13px] text-warn">Está com {champion(names, s.takenFrom)}</span>}</span>
+                <Badge tone="good" className="justify-self-end">{change(s.gain)}</Badge>
+              </li>
             ))}
-          </Table>
+          </ul>
+        </Panel>
+      )}
+      {unknown.length > 0 && <Note kind="warn">Efeitos fora da conta: {unknown.join("; ")}.</Note>}
+      {plan.derivedStats && <Note>Atributos deste campeão calculados pela wiki, sem os talentos. A ficha exata é lida quando ele estiver em foco no jogo.</Note>}
+      <Panel title={plan.swaps.length > 0 ? "Mantenha" : "Você já usa o melhor que tem"}>
+        {kept.length === 0 ? <p className="text-mute">Nenhum item lido.</p> : <ul className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{kept.map((i: Item) => <li key={i.id}><ItemLine item={i} /></li>)}</ul>}
+      </Panel>
+      <Panel title="Conjunto alvo" aside="Itens que a wiki associa ao caminho de talentos" className="p-0">
+        {target.length === 0 ? <p className="p-5 text-mute">Nenhum conjunto definido para este caminho.</p> : (
+          <ul>
+            {target.map((t) => (
+              <li key={t.id} className="flex items-center gap-4 border-t border-line px-5 py-4 first:border-0">
+                <span className={cn("grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-inset", !t.owned && "opacity-55 grayscale")}><Picture src={`item/${t.id}`} size={48} /></span>
+                <div className="min-w-0 flex-1">
+                  <Site url={t.url}>{t.name}</Site>
+                  <p className="text-[13px] text-mute">
+                    {t.zones.length ? `Cai em ${t.zones.map((z) => zone(names, z)).join(", ")}` : t.firstZone ? `Começa a cair em ${zone(names, t.firstZone)}` : "Não cai em zonas"}, a partir da faixa {t.firstBand}
+                    {t.special.length > 0 && `. Efeito não calculado: ${t.special.join(", ")}`}
+                  </p>
+                </div>
+                {t.owned ? <Badge tone="good"><Check className="size-3.5" /> Você tem, letra {t.owned.quality}</Badge> : <Badge>Falta</Badge>}
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }
@@ -115,30 +112,49 @@ function blockerText(b: Blocker): string {
   }
 }
 
-function Talents({ plan }: { plan: TalentPlan }) {
+function SkillIcon({ championId, node, size = 42, className }: { championId: string; node: TalentNode | undefined; size?: number; className?: string }) {
+  const slot = node && node.skill.length === 1 ? node.skill.toLowerCase() : "p";
+  return <span className={cn("grid shrink-0 overflow-hidden rounded-lg bg-inset", className)} style={{ width: size, height: size }}><Picture src={`skill/${championId}-${slot}`} size={size} /></span>;
+}
+
+function Talents({ plan, tree }: { plan: TalentPlan; tree: Tree | null }) {
+  const node = (id: string) => tree?.nodes.find((n) => n.id === id);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-10">
-        <Fact label="Caminho">{plan.path}</Fact><Fact label="Pontos livres">{plan.free}</Fact><Fact label="Gastos">{plan.spent} de {plan.budget}</Fact>
-      </div>
-      {plan.pathSummary && <p className="max-w-[72ch] text-soft">{plan.pathSummary}</p>}
+      <Stats items={[{ label: "Caminho", value: plan.path }, { label: "Pontos livres", value: plan.free }, { label: "Gastos", value: <>{plan.spent}<span className="text-mute"> / {plan.budget}</span></> }]} />
+      {plan.pathSummary && <p className="max-w-[72ch] text-[15px] leading-6 text-soft">{plan.pathSummary}</p>}
       {plan.steps.length === 0 ? <Empty title="Nenhum ponto livre">Aumente o horizonte para planejar os próximos níveis.</Empty> : (
-        <Table head={["Ordem", "Talento", "Níveis", "Pontos", "Quando", "Ganho"]}>
-          {plan.steps.map((s, i) => (
-            <tr key={i}>
-              <td className={cell}>{i + 1}</td>
-              <td className={cell}><span className="font-medium">{s.name}</span>{s.path && s.path !== plan.path && <span className="text-soft"> ({s.path})</span>}<span className="block max-w-[56ch] text-[13px] text-soft">{s.effects.join(" ")}</span></td>
-              <td className={cell}>{s.fromRank} a {s.toRank}</td>
-              <td className={cell}>{s.cost}</td>
-              <td className={cell}>{s.affordableNow ? <span className="text-good">Agora</span> : `Nível ${s.atLevel}`}</td>
-              <td className={cell}>{s.gain === null ? <span className="text-soft">Sem cálculo</span> : change(s.gain)}</td>
-            </tr>
-          ))}
-        </Table>
+        <Card className="overflow-hidden">
+          <ol>
+            {plan.steps.map((s, i) => (
+              <li key={i} className="flex items-center gap-4 border-t border-line px-5 py-4 first:border-0">
+                <span className="w-5 shrink-0 text-right font-mono text-[12px] text-mute">{i + 1}</span>
+                <SkillIcon championId={plan.championId} node={node(s.nodeId)} />
+                <div className="min-w-0 flex-1">
+                  <p><span className="font-medium">{s.name}</span> <span className="text-mute">nível {s.fromRank} → {s.toRank}{s.path && s.path !== plan.path && `, em ${s.path}`}</span></p>
+                  <p className="text-[13px] text-soft">{s.effects.join(" ")}</p>
+                </div>
+                {s.gain !== null && <span className="shrink-0 font-medium text-good">{change(s.gain)}</span>}
+                <span className="w-20 shrink-0 text-right text-[13px] text-mute">{s.cost} {s.cost === 1 ? "ponto" : "pontos"}</span>
+                <span className="w-20 shrink-0 text-right">{s.affordableNow ? <Badge tone="good">Agora</Badge> : <Badge>Nível {s.atLevel}</Badge>}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
       )}
       <Note>A ordem é uma heurística: usa os efeitos sem condição para calcular e o caminho principal para desempatar.</Note>
       {plan.blocked.length > 0 && (
-        <div><h3 className="mb-2">O que ainda está travado</h3><ul className="space-y-1">{plan.blocked.map((b) => <li key={b.nodeId}>{b.name}: <span className="text-soft">{blockerText(b.blocker)}</span></li>)}</ul></div>
+        <Panel title="O que ainda está travado" className="p-0">
+          <ul>
+            {plan.blocked.map((b) => (
+              <li key={b.nodeId} className="flex items-center gap-4 border-t border-line px-5 py-3 first:border-0">
+                <SkillIcon championId={plan.championId} node={node(b.nodeId)} className="opacity-50 grayscale" />
+                <div className="flex-1"><span className="font-medium">{b.name}</span><span className="block text-[13px] text-mute">{blockerText(b.blocker)}</span></div>
+                {b.blocker.type === "feat" && b.blocker.progress !== null && <Meter className="w-32" label={`Façanha de ${b.name}`} value={b.blocker.progress} max={b.blocker.target} />}
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
     </div>
   );
@@ -156,11 +172,10 @@ function Simulator({ tree, championId }: { tree: Tree; championId: string }) {
   return (
     <Loaded query={query}>
       {(sim) => {
-        if (!sim) return <Empty title="Sem a árvore">Baixe a base de conhecimento para simular.</Empty>;
         const over = sim.spent - sim.budget;
         return (
-          <div className="space-y-5">
-            <Panel className="sticky top-0 z-10 flex flex-wrap items-center gap-x-10 gap-y-3 border-b border-base">
+          <div className="space-y-6">
+            <Card className="sticky top-4 z-10 flex flex-wrap items-center gap-x-10 gap-y-3 px-5 py-4 shadow-float">
               <Fact label="Pontos">{sim.spent} de {sim.budget}</Fact>
               <Fact label="Nível necessário">{sim.levelNeeded}</Fact>
               <Fact label="Dano">{sim.damageChange === null ? "Sem cálculo" : change(sim.damageChange)}</Fact>
@@ -169,26 +184,31 @@ function Simulator({ tree, championId }: { tree: Tree; championId: string }) {
                 <Button size="sm" disabled={!history.length} onClick={() => setHistory(sim.history.slice(0, -1))}><Undo2 /> Desfazer</Button>
                 <Button size="sm" disabled={!history.length} onClick={() => setHistory([])}><RotateCcw /> Recomeçar</Button>
               </div>
-            </Panel>
+            </Card>
             <Note>Só uma simulação: sua conta não muda.{over > 0 && ` Faltam ${over} pontos para este plano.`}</Note>
-            <div className="grid gap-6 xl:grid-cols-4 md:grid-cols-2">
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
               {columns.map(([name, nodes]) => (
                 <div key={name}>
-                  <h3 className="mb-2">{name}</h3>
-                  <ul className="space-y-1.5">
+                  <h2 className="mb-3">{name}</h2>
+                  <ul className="space-y-2">
                     {nodes.map((n) => {
                       const state = sim.nodes.find((s) => s.nodeId === n.id);
                       const rank = state?.rank ?? 0;
-                      const legal = state?.nextCost !== null && state !== undefined;
+                      const legal = state !== undefined && state.nextCost !== null;
+                      const done = state?.blocker?.type === "maxRank";
+                      const note = legal ? `Próximo nível: ${dec(state.nextCost)} ${state.nextCost === 1 ? "ponto" : "pontos"}` : state?.blocker ? blockerText(state.blocker) : "";
                       return (
                         <li key={n.id}>
-                          <button type="button" disabled={!legal} onClick={() => setHistory([...sim.history, n.id])} title={n.effects.join("\n")}
-                            className={cn("w-full rounded-md border px-3 py-2 text-left transition-colors", rank > 0 ? "border-brass/60 bg-raised" : "border-line bg-panel", legal ? "hover:border-brass" : "opacity-70")}>
-                            <span className="flex justify-between gap-2"><span className="font-medium">{n.name}</span><span className="text-soft">{rank}/{n.costs.length}</span></span>
-                            <span className="block text-[13px] text-soft">
-                              {KIND[n.kind] && `${KIND[n.kind]}. `}{legal ? `Próximo nível: ${dec(state.nextCost)} ${state.nextCost === 1 ? "ponto" : "pontos"}` : state?.blocker ? blockerText(state.blocker) : ""}
-                            </span>
-                          </button>
+                          <Tooltip content={<>{n.effects.map((e) => <span key={e} className="block">{e}</span>)}</>}>
+                            <button type="button" aria-disabled={!legal} disabled={!legal} onClick={() => setHistory([...sim.history, n.id])}
+                              className={cn("flex w-full items-center gap-3 rounded-xl border bg-card p-2.5 text-left shadow-card transition-colors", rank > 0 ? "border-line-strong" : "border-line", legal && "hover:border-ink")}>
+                              <SkillIcon championId={championId} node={n} className={cn(rank === 0 && !legal && "opacity-45 grayscale")} />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-baseline justify-between gap-2"><span className="truncate font-medium">{n.name}</span><span className={cn("font-mono text-[12px]", done ? "text-good" : "text-mute")}>{rank}/{n.costs.length}</span></span>
+                                <span className="block text-[12px] leading-4 text-mute">{!legal && !done && <Lock aria-hidden className="mr-1 inline size-3 align-[-1px]" />}{KIND[n.kind] && `${KIND[n.kind]}. `}{note}</span>
+                              </span>
+                            </button>
+                          </Tooltip>
                         </li>
                       );
                     })}

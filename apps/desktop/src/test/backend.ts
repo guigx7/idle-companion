@@ -62,7 +62,7 @@ const build: BuildView = {
 const ornn: OrnnView = { names, plan: { gold: 5000, reserved: 0, spendable: 5000, essence: null, options: [], holdReason: "Informe suas essências." } };
 const hunts: HuntView = {
   names,
-  sessions: [{ hours: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, session: { actorId: "yone", placeId: "mid", startedAt: now - 3_600_000, lastAt: now, metrics: { xp: 1200 }, context: {}, source: "live" } }],
+  sessions: [0, 1].map((i) => ({ hours: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, session: { actorId: "yone", placeId: "mid", startedAt: now - (i + 1) * 3_600_000, lastAt: now, metrics: { xp: 1200 }, context: {}, source: "live" } })),
   plans: [{
     championId: "yone", level: 18, hoursToLevel: 2,
     zones: [

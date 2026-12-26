@@ -69,6 +69,17 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn extension_folder() -> Option<PathBuf> {
+    Some(idle_storage::default_database_path()?.with_file_name("extension"))
+}
+
+/// Keeps the folder the player already loaded in the browser in step with this version of the app.
+pub fn refresh_extension(app: &AppHandle) {
+    if extension_folder().is_some_and(|folder| folder.is_dir()) {
+        let _ = export_extension(app);
+    }
+}
+
 /// Browsers cannot pick a folder inside an app bundle, so the extension is copied next to the data.
 pub fn export_extension(app: &AppHandle) -> Result<PathBuf, String> {
     let mut source = app
@@ -79,9 +90,7 @@ pub fn export_extension(app: &AppHandle) -> Result<PathBuf, String> {
     if cfg!(debug_assertions) && !source.is_dir() {
         source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../browser-extension/dist");
     }
-    let target = idle_storage::default_database_path()
-        .and_then(|p| p.parent().map(|d| d.join("extension")))
-        .ok_or("Pasta de dados não encontrada.")?;
+    let target = extension_folder().ok_or("Pasta de dados não encontrada.")?;
     copy_dir(&source, &target)
         .map_err(|_| "Não foi possível copiar a extensão para a pasta de dados.".to_owned())?;
     Ok(target)

@@ -62,18 +62,19 @@ describe("app", () => {
     await waitFor(() => expect(backend.current.ask).toHaveBeenCalledWith(expect.objectContaining({ command: "setGoals", goals: expect.objectContaining({ objective: "gold" }) })));
   });
 
-  it("filters the inventory and compares two items", async () => {
+  it("groups the inventory by destination, compares two items and filters", async () => {
     const user = start();
     await user.click(await nav("Inventário"));
-    await user.click(await screen.findByRole("checkbox", { name: /Espada/ }));
-    await user.click(screen.getByRole("checkbox", { name: /Machado/ }));
-    await user.click(screen.getByRole("button", { name: "Comparar os 2 marcados" }));
+    await user.click(await screen.findByRole("button", { name: "Espada C" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText(/dano \+20%, resistência -10%/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("combobox", { name: "Comparar com" }));
+    await user.click(await screen.findByRole("option", { name: /Machado A/ }));
+    expect(await within(dialog).findByText("+20%")).toBeTruthy();
+    expect(within(dialog).getByText("-10%")).toBeTruthy();
     await user.keyboard("{Escape}");
     await choose(user, "Tranca", "Trancados");
-    await waitFor(() => expect(screen.queryByText("Machado")).toBeNull());
-    expect(screen.getByText("Runa")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Machado A" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Runa C" })).toBeTruthy();
   });
 
   it("shows builds, talents with blockers, and a simulator that never leaves the app", async () => {
@@ -81,7 +82,7 @@ describe("app", () => {
     await user.click(await nav("Builds"));
     expect(await screen.findByText(/Passiva do Machado/)).toBeTruthy();
     await user.click(screen.getByRole("tab", { name: "Próximos talentos" }));
-    expect(await screen.findByText("Agora")).toBeTruthy();
+    expect(await within(screen.getByRole("tabpanel")).findByText("Agora")).toBeTruthy();
     expect(screen.getByText(/Precisa de 6 pontos/)).toBeTruthy();
     await user.click(screen.getByRole("tab", { name: "Simulador" }));
     const node = await screen.findByRole("button", { name: /Corte/ });
@@ -92,13 +93,28 @@ describe("app", () => {
     expect(await screen.findByText("4 de 6")).toBeTruthy();
   });
 
-  it("saves essences and the gold reserve", async () => {
+  it("never asks for essences and saves the gold reserve", async () => {
     const user = start();
     await user.click(await nav("Ornn"));
-    await user.type(await screen.findByLabelText("Letra C"), "7{Enter}");
-    await waitFor(() => expect(backend.current.ask).toHaveBeenCalledWith({ command: "saveManual", profileId: "p1", section: "materials", data: { essence: { C: 7 } } }));
+    expect(await screen.findByText(/O app lê tudo sozinho/)).toBeTruthy();
     await user.type(screen.getByLabelText(/Reserva/), "1.500{Enter}");
     await waitFor(() => expect(backend.current.ask).toHaveBeenCalledWith(expect.objectContaining({ command: "setGoals", goals: expect.objectContaining({ reserves: { gold: 1500 } }) })));
+  });
+
+  it("opens any screen from the keyboard", async () => {
+    const user = start();
+    await nav("Ornn");
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(await screen.findByRole("combobox", { name: "Buscar" }), "caça{Enter}");
+    expect(await screen.findByRole("heading", { name: "Caçadas" })).toBeTruthy();
+  });
+
+  it("remembers the chosen theme", async () => {
+    const user = start();
+    await user.click(await nav("Configurações"));
+    await user.click(await screen.findByRole("radio", { name: "Escuro" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("theme")).toBe("dark");
   });
 
   it("keeps measured and estimated hunts apart", async () => {

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
@@ -22,13 +23,24 @@ function webBackend(): Plugin {
         waiting.delete(id);
       });
       server.httpServer?.on("close", () => child.kill());
+      const ask = (message: object) => new Promise<string>((done) => {
+        const id = ++next;
+        waiting.set(id, done);
+        child.stdin.write(`${JSON.stringify({ ...message, id })}\n`);
+      });
+      server.middlewares.use("/__picture", (req, res) => {
+        const [, game, ...key] = (req.url ?? "").split("/");
+        void ask({ game, picture: key.join("/") }).then((line) => {
+          const file = (JSON.parse(line) as { ok?: string | null }).ok;
+          if (file) res.setHeader("content-type", "image/png").end(readFileSync(file));
+          else res.writeHead(404).end();
+        });
+      });
       server.middlewares.use("/__backend", (req, res) => {
         let body = "";
         req.on("data", (chunk) => (body += chunk));
         req.on("end", () => {
-          const id = ++next;
-          waiting.set(id, (line) => res.setHeader("content-type", "application/json").end(line));
-          child.stdin.write(`${JSON.stringify({ ...JSON.parse(body), id })}\n`);
+          void ask(JSON.parse(body)).then((line) => res.setHeader("content-type", "application/json").end(line));
         });
       });
     },

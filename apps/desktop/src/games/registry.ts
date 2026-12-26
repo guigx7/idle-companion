@@ -4,8 +4,6 @@ import { type ComponentType, lazy } from "react";
 /** What a game module contributes to the shell. The shell itself knows no game rule. */
 export interface GameModule {
   screens: Record<string, ComponentType>;
-  /** Compact status shown in the header. */
-  Header?: ComponentType;
 }
 
 export interface NavEntry {
@@ -16,7 +14,7 @@ export interface NavEntry {
 }
 
 export const GAME_SCREENS: NavEntry[] = [
-  { id: "dashboard", label: "O que fazer agora" },
+  { id: "dashboard", label: "Agora" },
   { id: "champions", label: "Campeões", needs: "roster" },
   { id: "inventory", label: "Inventário", needs: "inventory" },
   { id: "builds", label: "Builds", needs: "gear" },
@@ -28,7 +26,6 @@ const li = () => import("./legends-idle/index");
 
 export const MODULES: Record<string, GameModule> = {
   "legends-idle": {
-    Header: lazy(async () => ({ default: (await li()).Focused })),
     screens: {
       dashboard: lazy(async () => ({ default: (await li()).Dashboard })),
       champions: lazy(async () => ({ default: (await li()).Champions })),

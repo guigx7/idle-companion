@@ -1,55 +1,142 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Archivo";
-  src: url("@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2") format("woff2");
+  font-family: "Geist";
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-display: block;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: block;
 }
 
-@theme {
-  --font-sans: "Archivo", system-ui, sans-serif;
-  /* Deep petrol: the forge at night. Brass is reserved for the next thing to do. */
-  --color-base: #11212b;
-  --color-panel: #172a35;
-  --color-raised: #20384a;
-  --color-line: #2c4655;
-  --color-ink: #e8eff1;
-  --color-soft: #a3b8c1;
-  --color-brass: #e0a94a;
-  --color-brass-deep: #c58a2b;
-  --color-steel: #3f9fc4;
-  --color-good: #6cc495;
-  --color-warn: #e8c063;
-  --color-bad: #f08c7c;
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Ink on paper. Colour belongs to the game art and to state, never to decoration. */
+:root {
+  color-scheme: light;
+  --base: #fafafa;
+  --card: #ffffff;
+  --inset: #f2f2f2;
+  --line: #eaeaea;
+  --line-strong: #c9c9c9;
+  --ink: #171717;
+  --soft: #4d4d4d;
+  --mute: #6f6f6f;
+  --accent: #0068d6;
+  --good: #107d32;
+  --warn: #a35200;
+  --bad: #c50000;
+  --q-c: #297a3a;
+  --q-b: #0068d6;
+  --q-a: #7820bc;
+  --q-s: #a35200;
+  --q-ss: #bd2864;
+  --mesh: 0.5;
+  --shadow-1: 0 1px 1px #00000005, 0 2px 2px #0000000a;
+  --shadow-5: 0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000001f;
 }
+.dark {
+  color-scheme: dark;
+  --base: #000000;
+  --card: #0a0a0a;
+  --inset: #1a1a1a;
+  --line: #242424;
+  --line-strong: #454545;
+  --ink: #ededed;
+  --soft: #a1a1a1;
+  --mute: #8f8f8f;
+  --accent: #52a8ff;
+  --good: #62c073;
+  --warn: #f2a20d;
+  --bad: #ff6166;
+  --q-c: #62c073;
+  --q-b: #52a8ff;
+  --q-a: #bf7af0;
+  --q-s: #f2a20d;
+  --q-ss: #f75f8f;
+  --mesh: 0.42;
+  --shadow-1: 0 0 0 0 transparent;
+  --shadow-5: 0 8px 16px -4px #000000a0, 0 24px 48px -8px #000000c0;
+}
+
+@theme inline {
+  --font-sans: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --color-base: var(--base);
+  --color-card: var(--card);
+  --color-inset: var(--inset);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-mute: var(--mute);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-q-c: var(--q-c);
+  --color-q-b: var(--q-b);
+  --color-q-a: var(--q-a);
+  --color-q-s: var(--q-s);
+  --color-q-ss: var(--q-ss);
+  --shadow-card: var(--shadow-1);
+  --shadow-float: var(--shadow-5);
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --animate-sheet: sheet 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-pop: pop 140ms ease-out;
+  --animate-fade: fade 160ms ease-out;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes sheet { from { transform: translateX(24px); opacity: 0; } }
+@keyframes pop { from { scale: 0.97; opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 @layer base {
-  :root { color-scheme: dark; }
   html, body, #root { height: 100%; }
   body {
-    background: var(--color-base);
-    color: var(--color-ink);
+    background: var(--base);
+    color: var(--ink);
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 20px;
+    letter-spacing: -0.006em;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
   }
-  h1, h2, h3 { font-stretch: 88%; font-weight: 640; line-height: 1.2; text-wrap: balance; }
-  h1 { font-size: 26px; }
-  h2 { font-size: 17px; }
-  h3 { font-size: 15px; }
-  button:not(:disabled), [role="button"] { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--color-brass); outline-offset: 2px; border-radius: 4px; }
-  ::selection { background: var(--color-brass-deep); color: var(--color-base); }
+  p, dd, td, code, li { user-select: text; }
+  h1, h2, h3 { font-weight: 600; text-wrap: balance; }
+  h1 { font-size: 32px; line-height: 40px; letter-spacing: -0.04em; }
+  h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.02em; }
+  h3 { font-size: 14px; line-height: 20px; letter-spacing: -0.01em; }
+  button:not(:disabled), [role="button"], label:has(input) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--ink); color: var(--base); }
 }
 
-@utility scroll-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+@utility pixel { image-rendering: pixelated; }
+@utility scroll-thin { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* The brand gradient: one object, large, once per screen. */
+@utility mesh {
+  background:
+    radial-gradient(38% 60% at 12% 40%, #007cf0, transparent 70%),
+    radial-gradient(34% 56% at 34% 18%, #00dfd8, transparent 70%),
+    radial-gradient(36% 60% at 58% 46%, #7928ca, transparent 70%),
+    radial-gradient(32% 56% at 78% 22%, #ff0080, transparent 70%),
+    radial-gradient(30% 56% at 94% 52%, #f9cb28, transparent 70%);
+  filter: blur(36px) saturate(1.1);
+  opacity: var(--mesh);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  *, ::before, ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

@@ -120,6 +120,12 @@ fn watch(app: AppHandle, service: Arc<Service>) {
     });
 }
 
+async fn picture(service: &Service, path: &str) -> Option<Vec<u8>> {
+    let (game, key) = path.trim_start_matches('/').split_once('/')?;
+    let folder = idle_storage::default_pictures_path()?;
+    std::fs::read(service.picture(&folder, game, key).await?).ok()
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -129,6 +135,20 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        // `picture://localhost/<game>/<kind>/<name>`: read-only, PNG only, resolved by the service.
+        .register_asynchronous_uri_scheme_protocol("picture", |context, request, responder| {
+            let service = context.app_handle().state::<Arc<Service>>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let bytes = picture(&service, request.uri().path()).await;
+                let response = tauri::http::Response::builder()
+                    .status(if bytes.is_some() { 200 } else { 404 })
+                    .header("content-type", "image/png")
+                    .header("cache-control", "max-age=86400");
+                if let Ok(response) = response.body(bytes.unwrap_or_default()) {
+                    responder.respond(response);
+                }
+            });
+        })
         .setup(|app| {
             let path = idle_storage::default_database_path().ok_or("no data directory")?;
             let mut registry = GameRegistry::default();
@@ -137,6 +157,7 @@ fn main() {
             service.prune()?;
             app.manage(service.clone());
             watch(app.handle().clone(), service);
+            bridge::refresh_extension(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

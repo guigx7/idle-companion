@@ -24,6 +24,15 @@ const STATS: Record<string, [label: string, share?: boolean]> = {
   maxMana: ["Mana"], manaRegen5: ["Mana a cada 5 s"], hpRegen: ["Regeneração de vida"], tenacity: ["Tenacidade", true],
 };
 
+/** File names published by the wiki. */
+export const STAT_PICTURES: Record<string, string> = {
+  hp: "Health", maxHp: "Health", ad: "Attack_damage", ap: "Ability_power", armor: "Armor", mr: "Magic_resistance", attackSpeed: "Attack_speed",
+  critChance: "Critical_strike_chance", critDamage: "Critical_strike_damage", abilityHaste: "Ability_haste", basicAbilityHaste: "Ability_haste",
+  lethality: "Armor_penetration", armorPenPct: "Armor_penetration", magicPen: "Magic_penetration", magicPenPct: "Magic_penetration",
+  lifeSteal: "Life_steal", omnivamp: "Omnivamp", moveSpeed: "Movement_speed", moveSpeedPct: "Movement_speed", mana: "Mana", maxMana: "Mana",
+  manaRegen5: "Mana_regeneration", hpRegen: "Health_regeneration", tenacity: "Tenacity",
+};
+
 export function stat(key: string, value: number | undefined, onItem = false): [string, string] {
   const [label, share] = STATS[key] ?? [key];
   if (value === undefined) return [label, "—"];
@@ -33,8 +42,9 @@ export function stat(key: string, value: number | undefined, onItem = false): [s
   return [label, dec(value)];
 }
 
+export const isGear = (item: Item) => item.tier !== "junk" && item.tier !== "consumable";
 export const itemLabel = (item: Item) =>
-  `${item.name}${item.tier === "junk" || item.tier === "consumable" ? "" : ` ${item.quality}${item.refine ? ` +${item.refine}` : ""}`}${item.count > 1 ? ` ×${item.count}` : ""}`;
+  `${item.name}${!isGear(item) ? "" : ` ${item.quality}${item.refine ? ` +${item.refine}` : ""}`}${item.count > 1 ? ` ×${item.count}` : ""}`;
 export const band = (item: Item) =>
   item.bandBorn === null && item.bandRaised === null ? null : Math.max(item.bandBorn ?? 0, item.bandRaised ?? 0);
 

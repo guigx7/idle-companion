@@ -1,15 +1,18 @@
 import type { HuntPlan, HuntView, Names, SessionView, ZoneFit, ZoneOption } from "@idle-companion/game-contracts";
+import { Map } from "lucide-react";
 import { useState } from "react";
 import { Columns } from "@/components/charts";
-import { cell, Empty, Fact, Loaded, Note, NumberField, Panel, Screen, Table } from "@/components/common";
-import { Select } from "@/components/ui/select";
+import { Card, cell, Empty, Loaded, Note, NumberField, Panel, Screen, Table } from "@/components/common";
+import { Badge, type Tone } from "@/components/ui/badge";
+import { Segmented } from "@/components/ui/segmented";
+import { cn } from "@/lib/cn";
 import { compact, dateTime, dec, duration, int } from "@/lib/format";
 import { useGoals, useView } from "@/lib/queries";
 import { champion, zone } from "./labels";
-import { ChampionPicker, useChampion } from "./shared";
+import { ChampionPicker, useChampion, ZoneArt } from "./shared";
 
-const FIT: Record<ZoneFit, string> = { locked: "Fechada", dangerous: "Acima do nível", ideal: "Ideal", too_easy: "Fácil demais" };
-const METRICS = [["xp", "XP por hora"], ["gold", "Ouro por hora"], ["kills", "Abates por hora"]] as const;
+const FIT: Record<ZoneFit, [string, Tone]> = { locked: ["Fechada", "neutral"], dangerous: ["Acima do nível", "warn"], ideal: ["Ideal", "good"], too_easy: ["Fácil demais", "neutral"] };
+const METRICS = [["xp", "XP"], ["gold", "Ouro"], ["kills", "Abates"]] as const;
 type Metric = (typeof METRICS)[number][0];
 const UNIT: Record<Metric, string> = { xp: "XP/h", gold: "ouro/h", kills: "abates/h" };
 const rate = (s: SessionView, m: Metric) => ({ xp: s.xpPerHour, gold: s.goldPerHour, kills: s.killsPerHour })[m];
@@ -20,28 +23,21 @@ export function Hunts() {
   const { goals, update } = useGoals();
   const [metric, setMetric] = useState<Metric>("xp");
   return (
-    <Screen title="Caçadas" lead="Números medidos nas suas sessões, separados do que é estimativa." actions={<ChampionPicker />}>
+    <Screen title="Caçadas" lead="Números medidos nas suas sessões, separados do que é estimativa." actions={<><ChampionPicker /><Segmented label="Medida" value={metric} onChange={setMetric} options={METRICS} /></>}>
       <Loaded query={query}>
         {(data) => {
           const plan = data.plans.find((p) => p.championId === id);
           const sessions = data.sessions.filter((s) => s.session.actorId === id);
           return (
-            <div className="space-y-10">
-              <section>
-                <div className="mb-3 flex items-end justify-between gap-4">
-                  <h2>Sessões</h2>
-                  <Select label="Medida" className="w-44" value={metric} onChange={setMetric} options={METRICS} />
-                </div>
-                {sessions.length === 0 ? (
-                  <Empty title="Nenhuma sessão medida">O jogo só detalha a caçada do campeão em foco. Deixe a aba aberta com {champion(data.names, id ?? "")} em foco para medir.</Empty>
-                ) : <Sessions sessions={sessions} metric={metric} names={data.names} />}
-              </section>
+            <div className="space-y-6">
               {plan ? <Zones plan={plan} metric={metric} /> : <Note>Este campeão está fora do time. Marque-o como prioridade em Configurações para comparar zonas.</Note>}
-              <Panel className="max-w-md">
-                <h2 className="mb-3">Tempo longe do jogo</h2>
-                <NumberField label="Quantas horas a caçada precisa aguentar sozinha" suffix="h" value={goals?.afkHours} onSave={(afkHours) => update({ afkHours })} />
-                <p className="mt-2 text-[13px] text-soft">Usado para avisar quando as poções não duram até lá. O jogo conta no máximo 12 h.</p>
-              </Panel>
+              {sessions.length === 0 ? (
+                <Empty title="Nenhuma sessão medida" icon={<Map />}>O jogo só detalha a caçada do campeão em foco. Deixe a aba aberta com {champion(data.names, id ?? "")} em foco para medir.</Empty>
+              ) : <Sessions sessions={sessions} metric={metric} names={data.names} />}
+              <Card className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 p-6">
+                <div className="max-w-[56ch]"><h2>Tempo longe do jogo</h2><p className="text-soft">Usado para avisar quando as poções não duram até você voltar. O jogo conta no máximo 12 h.</p></div>
+                <div className="w-56"><NumberField label="Horas que a caçada precisa aguentar" suffix="h" value={goals?.afkHours} onSave={(afkHours) => update({ afkHours })} /></div>
+              </Card>
             </div>
           );
         }}
@@ -57,18 +53,22 @@ function Sessions({ sessions, metric, names }: { sessions: SessionView[]; metric
     const at = s.session.startedAt;
     return [{ key: String(at), label: dateTime(at).slice(0, 5), value, detail: [zone(names, s.session.placeId), dateTime(at), duration(s.hours)] }];
   });
+  const label = METRICS.find(([m]) => m === metric)![1];
   return (
-    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      {points.length > 0 && <Columns points={points} unit={UNIT[metric]} title={`${METRICS.find(([m]) => m === metric)![1]}, por sessão`} />}
-      <Table head={["Início", "Zona", "Duração", "XP/h", "Ouro/h", "Abates/h", "Poções"]}>
+    <>
+      {/* One bar says less than the table right below it. */}
+      {points.length > 1 && <Panel title={`${label} por hora, por sessão`}><Columns points={points} unit={UNIT[metric]} title={`${label} por hora, por sessão`} /></Panel>}
+      <Table head={["Sessão", "Zona", "Duração", "XP/h", "Ouro/h", "Abates/h", "Poções"]}>
         {sessions.slice(0, 12).map((s) => (
           <tr key={s.session.startedAt}>
-            <td className={cell}>{dateTime(s.session.startedAt)}</td><td className={cell}>{zone(names, s.session.placeId)}</td><td className={cell}>{duration(s.hours)}</td>
+            <td className={cell}>{dateTime(s.session.startedAt)}</td>
+            <td className={cell}><span className="flex items-center gap-3"><ZoneArt id={s.session.placeId} className="size-8 rounded-md" />{zone(names, s.session.placeId)}</span></td>
+            <td className={cell}>{duration(s.hours)}</td>
             <td className={cell}>{compact(s.xpPerHour)}</td><td className={cell}>{compact(s.goldPerHour)}</td><td className={cell}>{int(s.killsPerHour)}</td><td className={cell}>{s.session.metrics.potions === undefined ? "—" : int(s.session.metrics.potions)}</td>
           </tr>
         ))}
       </Table>
-    </div>
+    </>
   );
 }
 
@@ -78,39 +78,47 @@ function Zones({ plan, metric }: { plan: HuntPlan; metric: Metric }) {
   const estimate = (z: ZoneOption) => (byGold ? z.estimatedGold : z.estimatedXp);
   const max = Math.max(1, ...plan.zones.map((z) => Math.max(observed(z) ?? 0, estimate(z)?.[1] ?? 0)));
   const share = (v: number) => `${(v / max) * 100}%`;
+  const unit = byGold ? "ouro/h" : "XP/h";
   return (
-    <section>
-      <h2>Zonas para o nível {plan.level}</h2>
-      <div className="mt-2 mb-3 flex gap-6 text-[13px] text-soft">
-        <span className="flex items-center gap-2"><i className="h-2.5 w-5 rounded-sm bg-steel" /> Medido</span>
-        <span className="flex items-center gap-2"><i className="h-2.5 w-5 rounded-sm border border-steel bg-steel/20" /> Estimado, do mínimo ao máximo</span>
-      </div>
-      <Table head={["Zona", "Situação", byGold ? "Ouro por hora" : "XP por hora", byGold ? "Ouro por abate" : "XP por abate", "Força dos monstros", "Abates por item"]}>
+    <Panel title={`Zonas para o nível ${plan.level}`} className="p-0"
+      aside={
+        <span className="flex gap-5">
+          <span className="flex items-center gap-2"><i className="h-2 w-5 rounded-sm bg-accent" /> Medido</span>
+          <span className="flex items-center gap-2"><i className="h-2 w-5 rounded-sm border border-accent bg-accent/20" /> Estimado, do mínimo ao máximo</span>
+        </span>
+      }>
+      <ul>
         {plan.zones.map((z) => {
           const seen = observed(z);
           const range = estimate(z);
+          const [fit, tone] = FIT[z.fit];
+          const locked = z.fit === "locked";
           return (
-            <tr key={z.zoneId}>
-              <td className={cell}><span className="font-medium">{z.name}</span><span className="block text-[13px] text-soft">Níveis {z.levels[0]} a {z.levels[1]}</span></td>
-              <td className={cell}>{z.current ? "Caçando aqui" : z.fit === "locked" ? `Abre no nível ${z.opensAt}` : FIT[z.fit]}</td>
-              <td className={`${cell} w-64`}>
+            <li key={z.zoneId} className={cn("grid grid-cols-[56px_minmax(130px,1fr)_minmax(180px,1.5fr)_minmax(150px,0.9fr)] items-center gap-5 border-t border-line px-5 py-4 first:border-0", locked && "opacity-60")}>
+              <ZoneArt id={z.zoneId} className={cn("size-14 rounded-lg", locked && "grayscale")} />
+              <div>
+                <span className="font-medium">{z.name}</span><span className="block text-[13px] text-mute">Níveis {z.levels[0]} a {z.levels[1]}</span>
+                <span className="mt-1 block">{z.current ? <Badge tone="accent" dot>Caçando aqui</Badge> : <Badge tone={tone}>{locked ? `Abre no nível ${z.opensAt}` : fit}</Badge>}</span>
+              </div>
+              <div>
                 {seen !== undefined ? (
-                  <><span className="block h-2.5 rounded-r-sm bg-steel" style={{ width: share(seen) }} /><span className="text-[13px]">{compact(seen)}</span></>
+                  <><span className="font-medium">{compact(seen)}</span> <span className="text-[13px] text-mute">{unit}</span><span className="mt-1.5 block h-2 rounded-sm bg-accent" style={{ width: share(seen) }} /></>
                 ) : range ? (
-                  <><span className="block h-2.5 rounded-sm border border-steel bg-steel/20" style={{ marginLeft: share(range[0]), width: share(range[1] - range[0]) }} /><span className="text-[13px] text-soft">{compact(range[0])} a {compact(range[1])}</span></>
-                ) : <span className="text-[13px] text-soft">{z.fit === "locked" ? "—" : "Sem sessão para comparar"}</span>}
-              </td>
-              <td className={cell}>{dec(byGold ? z.goldPerKill : z.xpPerKill)}</td>
-              <td className={cell}>{z.relativeDanger === null ? "—" : z.current ? "Referência" : `${dec(z.relativeDanger)}×`}</td>
-              <td className={cell}>{z.killsPerItem ? `${int(z.killsPerItem[0])} a ${int(z.killsPerItem[1])}` : "—"}</td>
-            </tr>
+                  <><span className="text-soft">{compact(range[0])} a {compact(range[1])}</span> <span className="text-[13px] text-mute">{unit}</span><span className="relative mt-1.5 block h-2 rounded-sm bg-accent/20" style={{ width: share(range[1]) }}><span className="absolute inset-y-0 right-0 min-w-1.5 rounded-sm border border-accent bg-accent/30" style={{ left: `${(range[0] / Math.max(1, range[1])) * 100}%` }} /></span></>
+                ) : <span className="text-[13px] text-mute">{locked ? "" : "Sem sessão para comparar"}</span>}
+              </div>
+              <dl className="space-y-0.5 text-[13px] [&_dd]:text-soft [&_div]:flex [&_div]:justify-between [&_div]:gap-3 [&_dt]:text-mute">
+                <div><dt>{byGold ? "Ouro" : "XP"} por abate</dt><dd>{dec(byGold ? z.goldPerKill : z.xpPerKill)}</dd></div>
+                {z.relativeDanger !== null && !z.current && <div><dt>Força dos monstros</dt><dd>{dec(z.relativeDanger)}×</dd></div>}
+                {z.killsPerItem && <div><dt>Abates por item</dt><dd>{int(z.killsPerItem[0])} a {int(z.killsPerItem[1])}</dd></div>}
+              </dl>
+            </li>
           );
         })}
-      </Table>
-      <p className="mt-3 max-w-[80ch] text-[13px] text-soft">
-        A estimativa parte do seu ritmo medido. O mínimo supõe que você demora mais para vencer monstros mais fortes; o máximo, que o deslocamento domina. Use como triagem e confirme caçando alguns minutos.
+      </ul>
+      <p className="border-t border-line px-5 py-4 text-[13px] text-mute">
+        A estimativa parte do seu ritmo medido. O mínimo supõe que você demora mais para vencer monstros mais fortes; o máximo, que o deslocamento domina. Confirme caçando alguns minutos.
       </p>
-      {plan.hoursToLevel !== null && <dl className="mt-4"><Fact label="Próximo nível no ritmo atual">{duration(plan.hoursToLevel)}</Fact></dl>}
-    </section>
+    </Panel>
   );
 }
