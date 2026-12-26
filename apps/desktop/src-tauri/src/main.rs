@@ -32,7 +32,10 @@ async fn sync_knowledge(
     game_id: String,
 ) -> Result<Value, String> {
     let progress = move |done: u32, total: u32| {
-        let _ = app.emit("knowledge-progress", json!({ "done": done, "total": total }));
+        let _ = app.emit(
+            "knowledge-progress",
+            json!({ "done": done, "total": total }),
+        );
     };
     let info = service.sync_knowledge(&game_id, progress).await?;
     Ok(json!(info))

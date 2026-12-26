@@ -63,7 +63,7 @@ export function Inventory() {
                         <td className={`${cell} max-w-72 text-[13px] text-soft`}>{statLine(s.item) || "—"}</td>
                         <td className={cell}>{band(s.item) ?? "—"}</td>
                         <td className={cell}>{s.item.wornBy ? champion(names, s.item.wornBy) : (LOCATIONS[s.item.location] ?? s.item.location)}</td>
-                        <td className={cell}><span className="font-medium">{DESTINATIONS[s.destination]}</span><span className="block text-[13px] text-soft">{s.reason}</span></td>
+                        <td className={cell}><span className="font-medium">{DESTINATIONS[s.destination]}</span>{s.destination !== "worn" && <span className="block text-[13px] text-soft">{s.reason}</span>}</td>
                         <td className={cell}>{s.item.sellValue === null ? "—" : compact(s.item.sellValue)}</td>
                       </tr>
                     ))}

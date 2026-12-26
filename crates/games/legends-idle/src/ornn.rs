@@ -193,7 +193,7 @@ pub fn plan(
         let safe = |o: &CraftOption| o.kind == CraftKind::Merge && o.chance >= 1.0;
         safe(b)
             .cmp(&safe(a))
-            .then(a.blockers.is_empty().cmp(&b.blockers.is_empty()).reverse())
+            .then(a.blockers.len().cmp(&b.blockers.len()))
             .then(efficiency(b).total_cmp(&efficiency(a)))
             .then_with(|| a.items[0].id.cmp(&b.items[0].id))
     });
@@ -271,7 +271,8 @@ fn refine_option(
     let quality = item.quality_index();
     let before = model.baseline();
     let worn = plan.current.iter().any(|i| i.id == item.id);
-    let mut best: Option<(f64, u8, f64, RefineOdds)> = None;
+    // Ranked by: worth doing, affordable, gain per gold at risk.
+    let mut best: Option<((bool, bool), f64, u8, f64, RefineOdds)> = None;
     for to in item.refine + 1..=(item.refine + 3).min(10) {
         let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails)?;
         let next = refined(rules, item, to);
@@ -295,11 +296,15 @@ fn refine_option(
         };
         let efficiency = gain / odds.worst_gold.unwrap_or(odds.expected_gold * 2.0);
         let fits = odds.worst_gold.unwrap_or(odds.expected_gold) <= spendable;
-        if best.as_ref().is_none_or(|(e, ..)| efficiency > *e && fits) {
-            best = Some((efficiency, to, gain, odds));
+        let rank = (gain >= MIN_REFINE_GAIN, fits);
+        if best
+            .as_ref()
+            .is_none_or(|(r, e, ..)| rank > *r || rank == *r && efficiency > *e)
+        {
+            best = Some((rank, efficiency, to, gain, odds));
         }
     }
-    let (_, to, gain, odds) = best.filter(|(_, _, gain, _)| *gain >= MIN_REFINE_GAIN)?;
+    let ((worthwhile, _), _, to, gain, odds) = best?;
     let letter = QUALITIES[essence_quality(quality)];
     let have = essence.map(|e| e.get(letter).copied().unwrap_or(0));
     let mut risks = vec![];
@@ -318,6 +323,9 @@ fn refine_option(
     }
     if item.tier == "basic" {
         risks.push("É um item básico: um épico ou lendário deve substituí-lo.".into());
+    }
+    if !worthwhile {
+        blockers.push("O ganho é pequeno demais para gastar agora.".into());
     }
     match (have, odds.worst_attempts) {
         (None, _) => blockers.push(format!("Informe quantas essências {letter} você tem.")),

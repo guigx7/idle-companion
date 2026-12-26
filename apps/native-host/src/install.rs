@@ -156,14 +156,21 @@ pub fn uninstall() -> io::Result<()> {
 pub fn status() -> io::Result<Vec<(String, bool)>> {
     let expected = manifest(&std::env::current_exe()?);
     let current = std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join("idle-companion").join(format!("{HOST_NAME}.json")))
+        .map(|d| {
+            PathBuf::from(d)
+                .join("idle-companion")
+                .join(format!("{HOST_NAME}.json"))
+        })
         .and_then(|file| std::fs::read_to_string(file).ok())
         .is_some_and(|text| text == expected);
     REGISTRY
         .iter()
         .map(|root| {
             let name = root.split('\\').rev().nth(1).unwrap_or_default().to_owned();
-            Ok((name, current && reg(&["query", &format!(r"{root}\{HOST_NAME}"), "/ve"])?))
+            Ok((
+                name,
+                current && reg(&["query", &format!(r"{root}\{HOST_NAME}"), "/ve"])?,
+            ))
         })
         .collect()
 }
