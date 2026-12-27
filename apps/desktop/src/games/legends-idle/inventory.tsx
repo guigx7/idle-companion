@@ -17,12 +17,26 @@ const NONE = { text: "", quality: "", tier: "", place: "", lock: "" };
 /** Most useful first: what needs a decision comes before what is fine as it is. */
 const GROUPS: [Destination, string, Tone][] = [
   ["equip", "Melhoram alguém do time agora.", "accent"],
-  ["merge", "Três iguais viram um da letra seguinte.", "accent"],
-  ["melt", "Não melhoram o time, mas rendem essência no Ornn.", "neutral"],
-  ["sell", "Podem virar ouro sem fazer falta.", "neutral"],
-  ["keep", "Vale guardar por enquanto.", "neutral"],
+  ["merge", "O trio do Ornn vale a tentativa.", "accent"],
+  ["melt", "Rendem a essência que falta para refinar o time.", "accent"],
+  ["sell", "Ninguém usa e a essência não faz falta.", "neutral"],
+  ["keep", "Há um motivo para não desfazer.", "neutral"],
   ["worn", "Em uso pelos campeões.", "neutral"],
 ];
+
+/** Same decision, same reason: said once, above the items it covers. */
+function byReason(group: Destination, list: SortedItem[]): [string, SortedItem[]][] {
+  if (group === "worn") return [["", list]];
+  const out = new Map<string, SortedItem[]>();
+  for (const s of list) out.set(s.reason, [...(out.get(s.reason) ?? []), s]);
+  return [...out];
+}
+
+function essences(list: SortedItem[]): string {
+  const sums: Record<string, number> = {};
+  for (const { essence } of list) if (essence) sums[essence[0]] = (sums[essence[0]] ?? 0) + essence[1];
+  return Object.entries(sums).map(([letter, n]) => `${n} ${n === 1 ? "essência" : "essências"} ${letter}`).join(", ");
+}
 
 export function Inventory() {
   const query = useView<InventoryView>("inventory");
@@ -67,17 +81,25 @@ export function Inventory() {
                       <div>
                         <h2 className="flex items-center gap-2">{DESTINATIONS[g.id]} <Badge tone={g.tone}>{g.list.length}</Badge></h2>
                         <p className="mt-1 text-[13px] text-mute">{g.text}</p>
+                        {g.id === "melt" && <p className="mt-3 text-[13px] text-soft">{essences(g.list)}</p>}
                         {g.id === "sell" && <p className="mt-3 text-[13px] text-soft">{compact(g.list.reduce((sum, s) => sum + (s.item.sellValue ?? 0), 0))} de ouro</p>}
                       </div>
-                      <ul className="grid grid-cols-[repeat(auto-fill,48px)] gap-4">
-                        {g.list.map((s) => (
-                          <li key={s.item.id}>
-                            <ItemTip item={s.item} note={s.destination === "worn" && s.item.wornBy ? `Com ${champion(names, s.item.wornBy)}` : s.reason}>
-                              <button type="button" aria-label={itemLabel(s.item)} onClick={() => setOpenId(s.item.id)} className="block rounded-lg ring-line-strong ring-offset-2 ring-offset-card transition-shadow hover:ring-2"><ItemTile item={s.item} /></button>
-                            </ItemTip>
-                          </li>
+                      <div className="space-y-5">
+                        {byReason(g.id, g.list).map(([reason, list]) => (
+                          <div key={reason}>
+                            {reason && <p className="mb-2.5 max-w-[72ch] text-[13px] text-soft">{reason}</p>}
+                            <ul className="grid grid-cols-[repeat(auto-fill,48px)] gap-4">
+                              {list.map((s) => (
+                                <li key={s.item.id}>
+                                  <ItemTip item={s.item} note={s.destination === "worn" && s.item.wornBy ? `Com ${champion(names, s.item.wornBy)}` : s.reason}>
+                                    <button type="button" aria-label={itemLabel(s.item)} onClick={() => setOpenId(s.item.id)} className="block rounded-lg ring-line-strong ring-offset-2 ring-offset-card transition-shadow hover:ring-2"><ItemTile item={s.item} /></button>
+                                  </ItemTip>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
                         ))}
-                      </ul>
+                      </div>
                     </Card>
                   ))}
                 </div>

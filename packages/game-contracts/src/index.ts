@@ -21,6 +21,7 @@ export type * from "./generated/DamagePart";
 export type * from "./generated/DataSource";
 export type * from "./generated/Destination";
 export type * from "./generated/Effect";
+export type * from "./generated/EssenceGoal";
 export type * from "./generated/EssenceNeed";
 export type * from "./generated/Evidence";
 export type * from "./generated/Feat";

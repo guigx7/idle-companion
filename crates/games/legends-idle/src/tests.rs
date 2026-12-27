@@ -416,13 +416,7 @@ fn protected_items_are_never_discarded() {
     use crate::inventory::Destination::*;
     for sorted in analyse(&ctx, &catalog, &player).inventory {
         let i = &sorted.item;
-        if i.is_gear()
-            && (i.locked
-                || i.tier == "legendary"
-                || i.quality_index() >= 3
-                || i.refine > 0
-                || i.worn_by.is_some())
-        {
+        if i.is_gear() && (i.locked || i.worn_by.is_some()) {
             assert!(
                 !matches!(sorted.destination, Sell | Melt | Merge),
                 "{} discarded",
@@ -1000,4 +994,151 @@ fn excess_critical_chance_and_the_q_count_for_yasuo_and_yone() {
         "excess becomes damage"
     );
     assert!(gain("yone", "attackSpeed", 0.7, 1.0) > 1.0);
+}
+
+/// Yone wears one item and owns `spares` (id, definition, letter, tier) in the bag.
+fn with_spares(
+    essence: Value,
+    spares: &[(&str, &str, &str, &str)],
+) -> (Catalog, Player, AdvisorContext) {
+    let mut ctx = demo();
+    ctx.goals.reserves.clear();
+    ctx.sections.insert(
+        "materials".into(),
+        Section {
+            observed_at: NOW,
+            source: DataSource::Manual,
+            completeness: Completeness::Complete,
+            data: json!({ "essence": essence }),
+        },
+    );
+    let (catalog, mut player) = load(&ctx);
+    player.account.gold = Some(5_000_000.0);
+    player.items.retain(|i| i.worn_by.is_some());
+    for item in &mut player.items {
+        item.quality = "A".into();
+        item.tier = "epic".into();
+        item.refine = 0;
+    }
+    for (id, item_id, quality, tier) in spares {
+        player.items.push(Item {
+            id: (*id).into(),
+            item_id: (*item_id).into(),
+            name: (*item_id).into(),
+            quality: (*quality).into(),
+            tier: (*tier).into(),
+            count: 1,
+            band_born: Some(1),
+            sell_value: Some(1000.0),
+            location: "bag".into(),
+            // Useless for a fighter whatever the letter.
+            stats: Stats::from([("mana".into(), 100.0)]),
+            stats_observed: true,
+            ..Default::default()
+        });
+    }
+    (catalog, player, ctx)
+}
+
+fn destination_of(analysis: &crate::Analysis, id: &str) -> (crate::inventory::Destination, String) {
+    let found = analysis.inventory.iter().find(|s| s.item.id == id);
+    let found = found.unwrap_or_else(|| panic!("{id} vanished"));
+    (found.destination, found.reason.clone())
+}
+
+#[test]
+fn spare_items_melt_only_while_the_letter_is_missing() {
+    use crate::inventory::Destination::{Melt, Sell};
+    let spares = [
+        ("a1", "giants-belt", "A", "epic"),
+        ("a2", "negatron-cloak", "A", "epic"),
+        ("b1", "giants-belt", "B", "epic"),
+    ];
+    let (catalog, player, ctx) = with_spares(json!({}), &spares);
+    let short = analyse(&ctx, &catalog, &player);
+    assert!(short.craft.goals["A"].missing() > 0);
+    assert_eq!(destination_of(&short, "a1").0, Melt);
+    assert_eq!(destination_of(&short, "a2").0, Melt);
+    assert_eq!(destination_of(&short, "b1").0, Sell, "nobody wears a B");
+
+    let (catalog, player, ctx) = with_spares(json!({ "A": 9000 }), &spares);
+    let rich = analyse(&ctx, &catalog, &player);
+    assert_eq!(destination_of(&rich, "a1").0, Sell);
+
+    // One essence short: a single item is enough.
+    let needed = short.craft.goals["A"].needed;
+    let (catalog, player, ctx) = with_spares(json!({ "A": needed - 1 }), &spares);
+    let almost = analyse(&ctx, &catalog, &player);
+    let melting = almost.inventory.iter().filter(|s| s.destination == Melt);
+    assert_eq!(melting.count(), 1);
+}
+
+#[test]
+fn a_trio_is_only_worth_it_when_the_result_helps_someone() {
+    use crate::inventory::Destination::Merge;
+    // Six copies: each champion may end up wearing one.
+    let trio =
+        |id: &'static str| ["t1", "t2", "t3", "t4", "t5", "t6"].map(|copy| (copy, id, "A", "epic"));
+    let (catalog, player, ctx) = with_spares(json!({ "A": 9000 }), &trio("giants-belt"));
+    let useless = analyse(&ctx, &catalog, &player);
+    let (destination, reason) = destination_of(&useless, "t1");
+    assert_ne!(destination, Merge);
+    assert!(reason.contains("Trio não compensa"), "{reason}");
+
+    // The same copies, now an upgrade only one letter above.
+    let (catalog, mut player, ctx) = with_spares(json!({ "A": 9000 }), &trio("noonquiver"));
+    let worn_ids: Vec<String> = player.worn("yone").map(|i| i.id.clone()).collect();
+    for item in &mut player.items {
+        if item.item_id == "noonquiver" || worn_ids.contains(&item.id) && item.tier != "boots" {
+            item.stats = Stats::from([("ad".into(), 60.0)]);
+        }
+    }
+    let useful = analyse(&ctx, &catalog, &player);
+    let option = useful
+        .craft
+        .options
+        .iter()
+        .find(|o| o.kind == crate::ornn::CraftKind::Merge);
+    if let Some(option) = option.filter(|o| o.order.is_some()) {
+        assert!((option.chance - 0.08).abs() < 1e-9);
+        let tries = option.items.len() as i32 - 2;
+        assert!((option.overall_chance - (1.0 - 0.92f64.powi(tries))).abs() < 1e-9);
+        assert_eq!(destination_of(&useful, &option.items[0].id).0, Merge);
+    } else {
+        panic!("no useful trio: {:?}", option.map(|o| &o.blockers));
+    }
+}
+
+#[test]
+fn unknown_essence_and_locks_keep_items_safe() {
+    use crate::inventory::Destination::Keep;
+    let spares = [("a1", "giants-belt", "A", "epic")];
+    let (catalog, mut player, ctx) = with_spares(json!({}), &spares);
+    player
+        .items
+        .iter_mut()
+        .filter(|i| i.id == "a1")
+        .for_each(|i| i.locked = true);
+    assert_eq!(
+        destination_of(&analyse(&ctx, &catalog, &player), "a1").0,
+        Keep
+    );
+    player.items.iter_mut().for_each(|i| i.locked = false);
+    player.materials = None;
+    let (destination, reason) = destination_of(&analyse(&ctx, &catalog, &player), "a1");
+    assert_eq!(destination, Keep);
+    assert!(reason.contains("essências"));
+}
+
+#[test]
+fn one_spare_copy_is_kept_only_while_someone_could_wear_it() {
+    use crate::inventory::Destination::Keep;
+    let spares = [
+        ("s1", "infinity-edge", "B", "legendary"),
+        ("s2", "infinity-edge", "D", "legendary"),
+    ];
+    let (catalog, player, ctx) = with_spares(json!({ "A": 9000 }), &spares);
+    let analysis = analyse(&ctx, &catalog, &player);
+    let kept = ["s1", "s2"].map(|id| destination_of(&analysis, id).0 == Keep);
+    assert!(!kept[1], "the weaker copy is never kept");
 }

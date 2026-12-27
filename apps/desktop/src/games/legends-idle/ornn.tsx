@@ -40,6 +40,7 @@ export function Ornn() {
                     </div>
                     <dl className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
                       <Fact label="Chance por tentativa">{pct(o.chance)}</Fact>
+                      {o.overallChance !== o.chance && <Fact label={`Usando as ${o.items.length} cópias`}>{pct(o.overallChance)}</Fact>}
                       <Fact label="Ouro em média" title={int(o.expectedGold)}>{compact(o.expectedGold)}</Fact>
                       <Fact label="Ouro no pior caso">{o.worstGold === null ? "Sem limite" : compact(o.worstGold)}</Fact>
                       <Fact label="Sobra no pior caso">{compact(o.goldAfter)}</Fact>
@@ -63,7 +64,7 @@ export function Ornn() {
                 <Panel title="Essências" aside={plan.essence ? undefined : <Badge tone="warn">Falta ler</Badge>}>
                   {plan.essence ? (
                     <ul className="flex justify-between">
-                      {ESSENCES.map((l) => <li key={l} className="text-center"><Quality letter={l} /><span className="mt-1 block text-[16px] font-semibold">{int(plan.essence![l] ?? 0)}</span></li>)}
+                      {ESSENCES.map((l) => <li key={l} className="text-center"><Quality letter={l} /><span className="mt-1 block text-[16px] font-semibold">{int(plan.essence![l] ?? 0)}</span>{plan.goals[l] && <span className="block text-[13px] text-mute" title="Para levar os itens do time até +6">meta {int(plan.goals[l].needed)}</span>}</li>)}
                     </ul>
                   ) : <p className="text-soft">Abra a mochila no jogo (tecla I). O app lê tudo sozinho.</p>}
                 </Panel>

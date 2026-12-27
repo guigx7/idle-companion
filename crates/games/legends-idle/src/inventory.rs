@@ -1,9 +1,10 @@
-//! Inventory Analyzer: a destination and a reason for every instance. Conservative by design:
-//! anything rare, invested in, protected or not understood is kept.
+//! Inventory Analyzer: a destination and a reason for every instance. An item is only kept for a
+//! concrete reason; what is left is merged, melted or sold, whichever helps the team most.
 
-use crate::catalog::Catalog;
-use crate::gear::GearPlan;
-use crate::ornn::{CraftKind, CraftPlan, meltable};
+use crate::catalog::{Catalog, QUALITIES};
+use crate::formulas::{essence_quality, melt_yield};
+use crate::gear::{Fit, GearPlan, best_upgrade};
+use crate::ornn::{CraftKind, CraftOption, CraftPlan, meltable};
 use crate::state::{Item, Player};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,27 +30,89 @@ pub struct SortedItem {
     pub destination: Destination,
     pub champion_id: Option<String>,
     pub reason: String,
+    /// Letter and amount obtained by melting it.
+    pub essence: Option<(String, u32)>,
 }
 
-/// Items other advisors count on: they must not be consumed.
-pub fn reserved(catalog: &Catalog, player: &Player, gear: &[GearPlan]) -> BTreeSet<String> {
-    let targets = target_items(catalog, player, gear);
-    let mut out: BTreeSet<String> = gear
+/// Items a proposed set counts on: they must not be consumed. A merge never leaves the player
+/// without a copy (a failure keeps two), so wanted copies may take part in one.
+pub fn reserved(gear: &[GearPlan]) -> BTreeSet<String> {
+    gear.iter()
+        .flat_map(|g| g.proposed.iter().chain(&g.current).map(|i| i.id.clone()))
+        .collect()
+}
+
+/// The best copy among those nobody wears.
+fn best_copy(player: &Player, item: &Item) -> bool {
+    player
+        .items
         .iter()
-        .flat_map(|g| g.proposed.iter().map(|i| i.id.clone()))
-        .collect();
-    for item in &player.items {
-        // Keep the best copy of each item a build wants.
-        if targets.contains(item.item_id.as_str()) {
-            let best = player
-                .items
-                .iter()
-                .filter(|i| i.item_id == item.item_id)
-                .max_by_key(|i| (i.quality_index(), i.refine, i.band(), i.id.clone()));
-            out.extend(best.map(|i| i.id.clone()));
-        }
+        .filter(|i| i.item_id == item.item_id && i.worn_by.is_none())
+        .max_by_key(|i| (i.quality_index(), i.refine, i.band(), i.id.clone()))
+        .is_some_and(|best| best.id == item.id)
+}
+
+/// A concrete reason to hold on to an item nobody wears, or `None` when it is spare.
+fn worth_keeping(
+    catalog: &Catalog,
+    player: &Player,
+    gear: &[GearPlan],
+    targets: &BTreeSet<&str>,
+    item: &Item,
+) -> Option<String> {
+    if item.locked {
+        return Some("Trancado por você.".into());
     }
-    out
+    let (Some(band), Some(definition)) = (item.band(), catalog.items.get(&item.item_id)) else {
+        return Some("Faltam dados para avaliar com segurança.".into());
+    };
+    if gear.is_empty() {
+        return Some("Falta ler o time para avaliar com segurança.".into());
+    }
+    if let Some((id, _)) = best_upgrade(catalog, player, gear, item, Fit::Later) {
+        let name = catalog.champion_name(&id);
+        return Some(format!("Melhora {name} a partir do nível {band}."));
+    }
+    let raises = player.items.iter().any(|other| {
+        other.item_id == item.item_id
+            && other.id != item.id
+            && other.quality_index() >= 4
+            && other.band() < Some(band)
+    });
+    if raises {
+        return Some("Serve para subir de faixa a sua cópia melhor.".into());
+    }
+    // One spare copy at most, and only while someone could still wear it.
+    let without = |g: &&GearPlan| g.proposed.iter().all(|i| i.item_id != item.item_id);
+    if !best_copy(player, item) || !gear.iter().any(|g| without(&g)) {
+        return None;
+    }
+    if targets.contains(item.item_id.as_str()) {
+        return Some("Faz parte de uma build que você segue.".into());
+    }
+    if item.tier != "legendary" || definition.special.is_empty() {
+        return None;
+    }
+    // The effect of a legendary is real but not computed. It is worth a look when the attributes
+    // already win or when the family is the champion's own.
+    let compare = "Compare o Poder na mochila do jogo; sem seta verde, pode desfazer.";
+    if let Some((id, _)) = best_upgrade(catalog, player, gear, item, Fit::Attributes) {
+        let name = catalog.champion_name(&id);
+        return Some(format!(
+            "Tem atributos melhores para {name}, mas a troca perde um efeito que não entra na conta. {compare}"
+        ));
+    }
+    let family = definition.family.as_ref()?;
+    let fan = gear.iter().filter(without).find(|g| {
+        catalog
+            .champions
+            .get(&g.champion_id)
+            .is_some_and(|c| c.families.contains(family))
+    })?;
+    let name = catalog.champion_name(&fan.champion_id);
+    Some(format!(
+        "Combina com {name}, mas o efeito não entra na conta. {compare}"
+    ))
 }
 
 fn target_items<'a>(catalog: &'a Catalog, player: &Player, gear: &[GearPlan]) -> BTreeSet<&'a str> {
@@ -85,96 +148,149 @@ pub fn sort(
         .iter()
         .flat_map(|g| g.swaps.iter().map(move |s| (s.add.id.as_str(), g)))
         .collect();
-    let merging: BTreeSet<&str> = craft
+    let merging: BTreeMap<&str, &CraftOption> = craft
         .options
         .iter()
         .filter(|o| o.kind == CraftKind::Merge && o.order.is_some())
-        .flat_map(|o| o.items.iter().map(|i| i.id.as_str()))
+        .flat_map(|o| o.items.iter().map(move |i| (i.id.as_str(), o)))
         .collect();
-    let missing_essence: BTreeSet<&str> = craft
+    let refused: BTreeMap<&str, &str> = craft
         .options
         .iter()
-        .filter_map(|o| o.essence.as_ref())
-        .filter(|e| e.have.unwrap_or(0) < e.worst.unwrap_or(1))
-        .map(|e| e.quality.as_str())
+        .filter(|o| o.kind == CraftKind::Merge && o.order.is_none())
+        .flat_map(|o| {
+            let why = o.blockers.first().map_or("", String::as_str);
+            o.items.iter().map(move |i| (i.id.as_str(), why))
+        })
         .collect();
     let targets = target_items(catalog, player, gear);
-    let reserved = reserved(catalog, player, gear);
-    let top_level = gear.iter().map(|g| g.level).max().unwrap_or(0);
+    let melted = |item: &Item| {
+        let letter = QUALITIES[essence_quality(item.quality_index())];
+        Some((letter.to_owned(), melt_yield(&item.tier, item.refine)?))
+    };
 
-    player
-        .items
+    let mut out: Vec<SortedItem> = vec![];
+    let mut spare: Vec<&Item> = vec![];
+    for item in &player.items {
+        let mut champion_id = item.worn_by.clone();
+        let (destination, reason) = if let Some(plan) = equip.get(item.id.as_str()) {
+            champion_id = Some(plan.champion_id.clone());
+            let name = catalog.champion_name(&plan.champion_id);
+            (Destination::Equip, format!("Melhora {name}."))
+        } else if item.worn_by.is_some() {
+            (Destination::Worn, "Em uso.".into())
+        } else if item.tier == "junk" {
+            (
+                Destination::Sell,
+                "Item de venda: não tem outro uso.".into(),
+            )
+        } else if !item.is_gear() {
+            (Destination::Keep, "Consumível.".into())
+        } else if let Some(option) = merging.get(item.id.as_str()) {
+            champion_id = option.champion_id.clone();
+            (Destination::Merge, merge_reason(catalog, option))
+        } else if let Some(why) = worth_keeping(catalog, player, gear, &targets, item) {
+            (Destination::Keep, why)
+        } else if craft.essence.is_none() && meltable(item) {
+            (
+                Destination::Keep,
+                "Sobra, mas falta ler suas essências para escolher entre derreter e vender. Abra a mochila no jogo.".into(),
+            )
+        } else {
+            spare.push(item);
+            continue;
+        };
+        out.push(SortedItem {
+            item: item.clone(),
+            destination,
+            champion_id,
+            reason,
+            essence: None,
+        });
+    }
+
+    // Cheapest gold per essence melts first, and only until the team's need is covered.
+    let price = |i: &Item| {
+        let yields = melt_yield(&i.tier, i.refine).unwrap_or(1);
+        i.sell_value.unwrap_or(0.0) / f64::from(yields)
+    };
+    spare.sort_by(|a, b| price(a).total_cmp(&price(b)).then_with(|| a.id.cmp(&b.id)));
+    let mut missing: BTreeMap<&str, u32> = craft
+        .goals
         .iter()
-        .map(|item| {
-            let mut champion_id = item.worn_by.clone();
-            let (destination, reason) = if let Some(plan) = equip.get(item.id.as_str()) {
-                champion_id = Some(plan.champion_id.clone());
-                (
-                    Destination::Equip,
-                    format!("Melhora {}.", catalog.champion_name(&plan.champion_id)),
-                )
-            } else if item.worn_by.is_some() {
-                (Destination::Worn, "Em uso.".into())
-            } else if item.tier == "junk" {
-                (
-                    Destination::Sell,
-                    "Item de venda: não tem outro uso.".into(),
-                )
-            } else if !item.is_gear() {
-                (Destination::Keep, "Consumível.".into())
-            } else if item.locked {
-                (Destination::Keep, "Trancado por você.".into())
-            } else if item.tier == "legendary" || item.quality_index() >= 3 {
-                (Destination::Keep, "Raro demais para descartar.".into())
-            } else if item.refine > 0 || item.refine_fails > 0 || item.sockets > 0 {
-                (Destination::Keep, "Já recebeu investimento.".into())
-            } else if merging.contains(item.id.as_str()) {
-                (
-                    Destination::Merge,
-                    "Três iguais viram um da letra seguinte, sem risco.".into(),
-                )
-            } else if reserved.contains(&item.id) && targets.contains(item.item_id.as_str()) {
-                (
-                    Destination::Keep,
-                    "Faz parte de uma build que você segue.".into(),
-                )
-            } else if item.band().is_none() {
-                (Destination::Keep, "Faixa desconhecida.".into())
-            } else if item.band() > Some(top_level) {
-                (
-                    Destination::Keep,
-                    format!("Serve a partir do nível {}.", item.band().unwrap_or(0)),
-                )
-            } else if gear.is_empty() || !catalog.items.contains_key(&item.item_id) {
-                (
-                    Destination::Keep,
-                    "Faltam dados para avaliar com segurança.".into(),
-                )
-            } else if meltable(item)
-                && missing_essence.contains(
-                    crate::catalog::QUALITIES
-                        [crate::formulas::essence_quality(item.quality_index())],
-                )
-            {
+        .map(|(letter, goal)| (letter.as_str(), goal.missing()))
+        .collect();
+    for item in spare {
+        let essence = melted(item).filter(|_| meltable(item));
+        let wanted = essence
+            .as_ref()
+            .and_then(|(letter, _)| missing.get_mut(letter.as_str()))
+            .filter(|left| **left > 0);
+        let (destination, mut reason) = match (wanted, &essence) {
+            (Some(left), Some((letter, amount))) => {
+                *left = left.saturating_sub(*amount);
                 (
                     Destination::Melt,
-                    format!(
-                        "Não melhora o time; rende {} essência(s) para refinar.",
-                        crate::formulas::melt_yield(&item.tier, item.refine).unwrap_or(1)
-                    ),
+                    format!("Ninguém do time usa, e falta essência {letter} para refinar."),
                 )
-            } else {
-                (
-                    Destination::Sell,
-                    "Não melhora nenhum campeão do time.".into(),
-                )
-            };
-            SortedItem {
-                item: item.clone(),
-                destination,
-                champion_id,
-                reason,
             }
-        })
-        .collect()
+            (_, Some((letter, _))) if craft.goals.get(letter).is_some_and(|g| g.missing() > 0) => (
+                Destination::Sell,
+                format!("Ninguém do time usa, e o que vai derreter já cobre a essência {letter}."),
+            ),
+            (_, Some((letter, _))) => (
+                Destination::Sell,
+                format!("Ninguém do time usa, e a essência {letter} não faz falta."),
+            ),
+            _ => (
+                Destination::Sell,
+                "Ninguém do time usa, e o Ornn não derrete este item.".into(),
+            ),
+        };
+        if let Some(why) = refused.get(item.id.as_str()).filter(|w| !w.is_empty()) {
+            reason = format!("{reason} Trio não compensa: {}", lower_first(why));
+        }
+        if item.tier == "legendary" {
+            reason.push_str(" Guarde só se for montar outro campeão.");
+        }
+        if item.sockets > 0 {
+            reason.push_str(" Tem gema encaixada.");
+        }
+        out.push(SortedItem {
+            item: item.clone(),
+            destination,
+            champion_id: None,
+            reason,
+            essence: essence.filter(|_| destination == Destination::Melt),
+        });
+    }
+    out
+}
+
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|c| c.to_lowercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn merge_reason(catalog: &Catalog, option: &CraftOption) -> String {
+    let who = option
+        .champion_id
+        .as_deref()
+        .map_or("o time", |id| catalog.champion_name(id));
+    if option.chance >= 1.0 {
+        return format!(
+            "Três viram um {} sem risco, e ele melhora {who}.",
+            option.to
+        );
+    }
+    format!(
+        "Vale arriscar: {:.0}% por tentativa, {:.0}% usando as {} cópias. Um {} melhora {who}.",
+        option.chance * 100.0,
+        option.overall_chance * 100.0,
+        option.items.len(),
+        option.to
+    )
 }

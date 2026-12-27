@@ -2,4 +2,8 @@
 import type { Destination } from "./Destination";
 import type { Item } from "./Item";
 
-export type SortedItem = { item: Item, destination: Destination, championId: string | null, reason: string, };
+export type SortedItem = { item: Item, destination: Destination, championId: string | null, reason: string, 
+/**
+ * Letter and amount obtained by melting it.
+ */
+essence: [string, number] | null, };

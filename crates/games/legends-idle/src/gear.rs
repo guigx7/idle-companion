@@ -10,6 +10,9 @@ use ts_rs::TS;
 
 /// The game itself only suggests a replacement from +3 %.
 pub const MIN_REPLACEMENT_GAIN: f64 = 0.03;
+/// A better copy of the worn item loses nothing, so the game suggests it below 3 % too
+/// (`/sistemas/cacada`). The floor only avoids noise.
+const MIN_SAME_ITEM_GAIN: f64 = 0.005;
 /// Product heuristic, see `docs/legends-idle/formula-coverage.md`.
 const MIN_GAIN_LOSING_EFFECT: f64 = 0.10;
 const GEAR_SLOTS: usize = 6;
@@ -163,6 +166,67 @@ pub fn plan(
         .collect()
 }
 
+/// How strict to be when looking for someone who would use an item.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// Good enough to recommend the swap today.
+    Now,
+    /// Same bar, for champions still below the item's level.
+    Later,
+    /// Better on attributes alone, ignoring the effect that would be lost.
+    Attributes,
+}
+
+/// Champion that gains the most by wearing an item on top of the proposed sets.
+pub fn best_upgrade(
+    catalog: &Catalog,
+    player: &Player,
+    plans: &[GearPlan],
+    item: &Item,
+    fit: Fit,
+) -> Option<(String, f64)> {
+    let mut best: Option<(String, f64)> = None;
+    for plan in plans {
+        let Some(band) = item.band() else { continue };
+        if (band > plan.level) != (fit == Fit::Later) {
+            continue;
+        }
+        let Some(model) =
+            ChampionModel::build(catalog, player, &plan.champion_id, Target::default())
+        else {
+            continue;
+        };
+        let has = |list: &[Item], id: &str| list.iter().any(|i| i.id == id);
+        let mut stats = model.base.clone();
+        for old in plan.current.iter().filter(|i| !has(&plan.proposed, &i.id)) {
+            stats = model.swap(&stats, Some(old), None);
+        }
+        for new in plan.proposed.iter().filter(|i| !has(&plan.current, &i.id)) {
+            stats = model.swap(&stats, None, Some(new));
+        }
+        let before = model.evaluate(&stats, &Modifiers::default());
+        for slot in open_choices(&plan.proposed, item) {
+            let removed = slot.map(|i| &plan.proposed[i]);
+            if removed.is_some_and(|r| r.tier == "legendary" && item.tier != "legendary") {
+                continue;
+            }
+            let after = model.evaluate(
+                &model.swap(&stats, removed, Some(item)),
+                &Modifiers::default(),
+            );
+            let gain = score(before, after, &plan.objective);
+            let required = match fit {
+                Fit::Attributes => MIN_REPLACEMENT_GAIN,
+                _ => required_gain(catalog, removed, item),
+            };
+            if gain >= required && best.as_ref().is_none_or(|(_, g)| gain > *g) {
+                best = Some((plan.champion_id.clone(), gain));
+            }
+        }
+    }
+    best
+}
+
 /// Losing an effect the calculator cannot see needs a gain large enough to outweigh the doubt.
 fn required_gain(catalog: &Catalog, removed: Option<&Item>, added: &Item) -> f64 {
     let effects = |i: &Item| {
@@ -174,6 +238,7 @@ fn required_gain(catalog: &Catalog, removed: Option<&Item>, added: &Item) -> f64
     };
     match removed {
         None => 1e-6,
+        Some(old) if old.item_id == added.item_id => MIN_SAME_ITEM_GAIN,
         Some(old) if effects(old).iter().any(|e| !effects(added).contains(e)) => {
             MIN_GAIN_LOSING_EFFECT
         }
@@ -298,7 +363,7 @@ mod tests {
         let required = |old, new| required_gain(&catalog, old, new);
         assert_eq!(required(Some(&special), &plain), MIN_GAIN_LOSING_EFFECT);
         assert_eq!(required(Some(&plain), &special), MIN_REPLACEMENT_GAIN);
-        assert_eq!(required(Some(&special), &special), MIN_REPLACEMENT_GAIN);
+        assert_eq!(required(Some(&special), &special), MIN_SAME_ITEM_GAIN);
         assert!(required(None, &plain) < MIN_REPLACEMENT_GAIN);
     }
 }

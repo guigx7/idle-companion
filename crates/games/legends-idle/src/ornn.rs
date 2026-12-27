@@ -3,7 +3,7 @@
 
 use crate::catalog::*;
 use crate::formulas::*;
-use crate::gear::GearPlan;
+use crate::gear::{Fit, GearPlan, best_upgrade};
 use crate::model::*;
 use crate::state::{Item, Player};
 use idle_core::Goals;
@@ -13,6 +13,8 @@ use ts_rs::TS;
 
 /// Below this gain, refining is not worth interrupting the player.
 const MIN_REFINE_GAIN: f64 = 0.002;
+/// Last refine level without the risk of going backwards.
+const SAFE_REFINE: u8 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +47,8 @@ pub struct CraftOption {
     pub to: String,
     /// Chance of the next attempt.
     pub chance: f64,
+    /// Chance of at least one success using every copy. Same as `chance` for a single try.
+    pub overall_chance: f64,
     pub expected_attempts: f64,
     pub expected_gold: f64,
     /// `None`: failures may cost levels, so there is no upper bound.
@@ -60,6 +64,23 @@ pub struct CraftOption {
     pub gold_after: Option<f64>,
 }
 
+/// Essence of one letter that refining the team's gear to +6 is expected to take.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EssenceGoal {
+    pub needed: u32,
+    pub have: u32,
+    /// Estimated gain per essence spent.
+    pub gain_each: f64,
+}
+
+impl EssenceGoal {
+    pub fn missing(&self) -> u32 {
+        self.needed.saturating_sub(self.have)
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -68,6 +89,8 @@ pub struct CraftPlan {
     pub reserved: f64,
     pub spendable: f64,
     pub essence: Option<BTreeMap<String, u32>>,
+    /// By letter. Empty while the stock is unknown.
+    pub goals: BTreeMap<String, EssenceGoal>,
     pub options: Vec<CraftOption>,
     /// Shown when nothing is worth doing now.
     pub hold_reason: Option<String>,
@@ -75,43 +98,190 @@ pub struct CraftPlan {
 
 /// Common exclusions for operations that consume items — `/sistemas/craft`.
 fn consumable(item: &Item) -> bool {
+    meltable(item) && item.refine == 0 && item.refine_fails == 0
+}
+
+/// `/sistemas/craft#derreter`: refined items melt too, and give one more essence per level.
+pub fn meltable(item: &Item) -> bool {
     item.is_gear()
         && item.worn_by.is_none()
         && !item.locked
         && !item.bought
-        && item.refine == 0
-        && item.refine_fails == 0
         && item.sockets == 0
         && item.band_raised.unwrap_or(0) <= item.band_born.unwrap_or(0)
         && item.quality != "SSS"
 }
 
-pub fn meltable(item: &Item) -> bool {
-    consumable(item) && item.tier != "legendary" && item.quality_index() < 3
-}
-
-/// Groups of three identical definitions and qualities, lowest bands first.
-pub fn merge_groups(items: &[Item], reserved: &BTreeSet<String>) -> Vec<Vec<Item>> {
-    let mut groups: BTreeMap<(String, usize), Vec<Item>> = BTreeMap::new();
+/// Copies that can be merged: same definition, letter and band. Certain merges come in threes;
+/// risky ones stay together, because a failure costs one copy and the others can try again.
+pub fn merge_groups(
+    items: &[Item],
+    reserved: &BTreeSet<String>,
+    chances: &[f64],
+) -> Vec<Vec<Item>> {
+    let mut groups: BTreeMap<(String, usize, Option<u32>), Vec<Item>> = BTreeMap::new();
     for item in items
         .iter()
         .filter(|i| consumable(i) && !reserved.contains(&i.id) && i.band().is_some())
     {
         groups
-            .entry((item.item_id.clone(), item.quality_index()))
+            .entry((item.item_id.clone(), item.quality_index(), item.band()))
             .or_default()
             .push(item.clone());
     }
     groups
-        .into_values()
-        .flat_map(|mut group| {
-            group.sort_by_key(|i| (i.band(), i.id.clone()));
-            group
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|three| three.to_vec())
-                .collect::<Vec<_>>()
+        .into_iter()
+        .flat_map(|((_, quality, _), group)| {
+            let certain = chances.get(quality).is_some_and(|c| *c >= 1.0);
+            if group.len() < 3 {
+                vec![]
+            } else if certain {
+                let threes = group.as_chunks::<3>().0.iter();
+                threes.map(|three| three.to_vec()).collect()
+            } else {
+                vec![group]
+            }
+        })
+        .collect()
+}
+
+/// The same item one letter above, as it would come out of a merge.
+fn promoted(rules: &CraftRules, item: &Item) -> Item {
+    let quality = item.quality_index();
+    let mut out = item.clone();
+    out.id = format!("merged:{}", item.id);
+    out.quality = QUALITIES[quality + 1].into();
+    for (key, value) in &mut out.stats {
+        *value *=
+            item_stat(rules, key, 1.0, quality + 1, 0) / item_stat(rules, key, 1.0, quality, 0);
+    }
+    out
+}
+
+fn merge_option(
+    catalog: &Catalog,
+    rules: &CraftRules,
+    player: &Player,
+    gear: &[GearPlan],
+    essence: &BTreeMap<String, EssenceGoal>,
+    group: Vec<Item>,
+) -> CraftOption {
+    let sample = &group[0];
+    let quality = sample.quality_index();
+    let chance = rules.merge_chance.get(quality).copied().unwrap_or(0.0);
+    let tries = if chance < 1.0 {
+        group.len() as i32 - 2
+    } else {
+        1
+    };
+    let overall_chance = 1.0 - (1.0 - chance).powi(tries);
+    let upgrade = best_upgrade(catalog, player, gear, &promoted(rules, sample), Fit::Now);
+    let mut risks = vec![];
+    let mut blockers = vec![];
+    if chance < 1.0 {
+        risks.push("Cada falha custa 1 cópia. As outras podem tentar de novo.".into());
+    }
+    if sample.tier == "legendary" {
+        risks.push("São lendários: confira antes de confirmar.".into());
+    }
+    let to = QUALITIES[quality + 1];
+    match &upgrade {
+        None => blockers.push(format!("Nem a letra {to} melhoraria alguém do time.")),
+        Some((_, gain)) => {
+            // Copies consumed per try: three on success, one on failure.
+            let merging = chance * gain / (1.0 + 2.0 * chance);
+            let letter = QUALITIES[essence_quality(quality)];
+            let melting = essence
+                .get(letter)
+                .filter(|g| g.missing() > 0)
+                .map_or(0.0, |g| {
+                    g.gain_each * f64::from(melt_yield(&sample.tier, 0).unwrap_or(0))
+                });
+            if melting > merging {
+                blockers.push(format!(
+                    "Com {:.0}% de chance, as cópias rendem mais como essência {letter}.",
+                    chance * 100.0
+                ));
+            }
+        }
+    }
+    CraftOption {
+        kind: CraftKind::Merge,
+        champion_id: upgrade.as_ref().map(|(id, _)| id.clone()),
+        from: QUALITIES[quality].into(),
+        to: to.into(),
+        items: group,
+        chance,
+        overall_chance,
+        expected_attempts: if chance > 0.0 {
+            overall_chance / chance
+        } else {
+            0.0
+        },
+        expected_gold: 0.0,
+        worst_gold: Some(0.0),
+        essence: None,
+        gain: upgrade.map(|(_, gain)| gain),
+        risks,
+        blockers,
+        order: None,
+        gold_after: None,
+    }
+}
+
+/// Essence worth having: what takes the team's lasting gear to +6, best gain per gold first, while
+/// the gold allows. Basic items are left out because they are meant to be replaced.
+fn essence_goals(
+    catalog: &Catalog,
+    rules: &CraftRules,
+    player: &Player,
+    gear: &[GearPlan],
+    stock: &BTreeMap<String, u32>,
+    spendable: f64,
+) -> BTreeMap<String, EssenceGoal> {
+    // (gain, attempts, gold, letter)
+    let mut wishes: Vec<(f64, f64, f64, &str)> = vec![];
+    for plan in gear {
+        let Some(model) =
+            ChampionModel::build(catalog, player, &plan.champion_id, Target::default())
+        else {
+            continue;
+        };
+        for item in plan
+            .proposed
+            .iter()
+            .filter(|i| i.refine < SAFE_REFINE && i.tier != "basic")
+        {
+            let quality = item.quality_index();
+            let odds = refine_odds(rules, quality, item.refine, SAFE_REFINE, item.refine_fails);
+            let Some(odds) = odds else { continue };
+            let gain = refine_gain_for(rules, &model, plan, item, SAFE_REFINE);
+            if gain >= MIN_REFINE_GAIN {
+                let letter = QUALITIES[essence_quality(quality)];
+                wishes.push((gain, odds.expected_attempts, odds.expected_gold, letter));
+            }
+        }
+    }
+    wishes.sort_by(|a, b| (b.0 / b.2).total_cmp(&(a.0 / a.2)));
+    let mut left = spendable;
+    let mut sums: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    for (gain, attempts, gold, letter) in wishes {
+        if gold > left {
+            continue;
+        }
+        left -= gold;
+        let sum = sums.entry(letter).or_default();
+        sum.0 += gain;
+        sum.1 += attempts;
+    }
+    sums.into_iter()
+        .map(|(letter, (gain, attempts))| {
+            let goal = EssenceGoal {
+                needed: attempts.ceil() as u32,
+                have: stock.get(letter).copied().unwrap_or(0),
+                gain_each: gain / attempts,
+            };
+            (letter.to_owned(), goal)
         })
         .collect()
 }
@@ -135,37 +305,21 @@ pub fn plan(
     let essence = player.materials.as_ref().map(|m| m.essence.clone());
     let mut options = vec![];
 
-    for group in merge_groups(&player.items, reserved_items) {
-        let quality = group[0].quality_index();
-        let chance = rules.merge_chance.get(quality).copied().unwrap_or(0.0);
-        let mut risks = vec![];
-        if chance < 1.0 {
-            risks.push("Se falhar, você perde 1 dos 3 itens.".into());
+    let essence_goals = essence.as_ref().map_or_else(BTreeMap::new, |stock| {
+        essence_goals(catalog, rules, player, gear, stock, spendable)
+    });
+    // Without champions to compare, nothing can be called useless.
+    if !gear.is_empty() {
+        for group in merge_groups(&player.items, reserved_items, &rules.merge_chance) {
+            options.push(merge_option(
+                catalog,
+                rules,
+                player,
+                gear,
+                &essence_goals,
+                group,
+            ));
         }
-        let bands: BTreeSet<_> = group.iter().map(Item::band).collect();
-        if bands.len() > 1 {
-            risks.push("Faixas misturadas: o resultado sai na menor delas.".into());
-        }
-        if group[0].tier == "legendary" {
-            risks.push("São lendários: confira antes de confirmar.".into());
-        }
-        options.push(CraftOption {
-            kind: CraftKind::Merge,
-            champion_id: None,
-            from: QUALITIES[quality].into(),
-            to: QUALITIES[quality + 1].into(),
-            items: group,
-            chance,
-            expected_attempts: 1.0,
-            expected_gold: 0.0,
-            worst_gold: Some(0.0),
-            essence: None,
-            gain: None,
-            risks,
-            blockers: vec![],
-            order: None,
-            gold_after: None,
-        });
     }
 
     for champion in gear {
@@ -210,8 +364,7 @@ pub fn plan(
         let bounded = option
             .worst_gold
             .filter(|_| option.blockers.is_empty() && !conflict);
-        let safe = option.kind != CraftKind::Merge || option.chance >= 1.0;
-        let Some(cost) = bounded.filter(|c| safe && *c <= left) else {
+        let Some(cost) = bounded.filter(|c| *c <= left) else {
             continue;
         };
         if let Some(need) = &option.essence {
@@ -244,6 +397,7 @@ pub fn plan(
         reserved,
         spendable,
         essence,
+        goals: essence_goals,
         options,
         hold_reason,
     }
@@ -262,6 +416,27 @@ fn refined(rules: &CraftRules, item: &Item, to: u8) -> Item {
     out
 }
 
+/// Estimated gain of taking an item of the proposed set to a refine level.
+fn refine_gain_for(
+    rules: &CraftRules,
+    model: &ChampionModel,
+    plan: &GearPlan,
+    item: &Item,
+    to: u8,
+) -> f64 {
+    let next = refined(rules, item, to);
+    let worn = plan.current.iter().any(|i| i.id == item.id);
+    let with = |remove: Option<&Item>, add: Option<&Item>| {
+        model.evaluate(&model.swap(&model.base, remove, add), &Modifiers::default())
+    };
+    let (before, after) = if worn {
+        (model.baseline(), with(Some(item), Some(&next)))
+    } else {
+        (with(None, Some(item)), with(None, Some(&next)))
+    };
+    score(before, after, &plan.objective)
+}
+
 fn refine_option(
     rules: &CraftRules,
     model: &ChampionModel,
@@ -271,32 +446,12 @@ fn refine_option(
     spendable: f64,
 ) -> Option<CraftOption> {
     let quality = item.quality_index();
-    let before = model.baseline();
-    let worn = plan.current.iter().any(|i| i.id == item.id);
     // Ranked by: worth doing, affordable, gain per gold at risk.
     type Ranked = ((bool, bool), f64, u8, f64, RefineOdds);
     let mut best: Option<Ranked> = None;
     for to in item.refine + 1..=(item.refine + 3).min(10) {
         let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails)?;
-        let next = refined(rules, item, to);
-        let gain = if worn {
-            score(
-                before,
-                model.evaluate(
-                    &model.swap(&model.base, Some(item), Some(&next)),
-                    &Modifiers::default(),
-                ),
-                &plan.objective,
-            )
-        } else {
-            let with = |i: &Item| {
-                model.evaluate(
-                    &model.swap(&model.base, None, Some(i)),
-                    &Modifiers::default(),
-                )
-            };
-            score(with(item), with(&next), &plan.objective)
-        };
+        let gain = refine_gain_for(rules, model, plan, item, to);
         let efficiency = gain / odds.worst_gold.unwrap_or(odds.expected_gold * 2.0);
         let fits = odds.worst_gold.unwrap_or(odds.expected_gold) <= spendable;
         let rank = (gain >= MIN_REFINE_GAIN, fits);
@@ -351,6 +506,7 @@ fn refine_option(
         from: format!("+{}", item.refine),
         to: format!("+{to}"),
         chance: odds.first_chance,
+        overall_chance: odds.first_chance,
         expected_attempts: odds.expected_attempts,
         expected_gold: odds.expected_gold,
         worst_gold: odds.worst_gold,
@@ -424,6 +580,7 @@ fn raise_option(
         from: format!("faixa {band}"),
         to: format!("faixa {target}"),
         chance: 1.0,
+        overall_chance: 1.0,
         expected_attempts: 1.0,
         expected_gold: gold,
         worst_gold: Some(gold),

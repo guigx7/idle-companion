@@ -7,7 +7,11 @@ export type CraftOption = { kind: CraftKind, championId: string | null, items: A
 /**
  * Chance of the next attempt.
  */
-chance: number, expectedAttempts: number, expectedGold: number, 
+chance: number, 
+/**
+ * Chance of at least one success using every copy. Same as `chance` for a single try.
+ */
+overallChance: number, expectedAttempts: number, expectedGold: number, 
 /**
  * `None`: failures may cost levels, so there is no upper bound.
  */

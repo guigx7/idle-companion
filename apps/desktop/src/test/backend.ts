@@ -38,9 +38,9 @@ const overview: Overview = {
 const inventory: InventoryView = {
   names,
   items: [
-    { item: sword, destination: "worn", championId: "yone", reason: "Em uso." },
-    { item: axe, destination: "equip", championId: "yone", reason: "Melhora Yone." },
-    { item: rune, destination: "keep", championId: null, reason: "Trancado por você." },
+    { item: sword, destination: "worn", championId: "yone", reason: "Em uso.", essence: null },
+    { item: axe, destination: "equip", championId: "yone", reason: "Melhora Yone.", essence: null },
+    { item: rune, destination: "keep", championId: null, reason: "Trancado por você.", essence: null },
   ],
 };
 const tree: BuildView["tree"] = {
@@ -59,7 +59,7 @@ const build: BuildView = {
     blocked: [{ nodeId: "x2", name: "Fúria", blocker: { type: "gate", need: 6, have: 2 } }],
   },
 };
-const ornn: OrnnView = { names, plan: { gold: 5000, reserved: 0, spendable: 5000, essence: null, options: [], holdReason: "Informe suas essências." } };
+const ornn: OrnnView = { names, plan: { gold: 5000, reserved: 0, spendable: 5000, essence: null, goals: {}, options: [], holdReason: "Informe suas essências." } };
 const hunts: HuntView = {
   names,
   sessions: [0, 1].map((i) => ({ hours: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, session: { actorId: "yone", placeId: "mid", startedAt: now - (i + 1) * 3_600_000, lastAt: now, metrics: { xp: 1200 }, context: {}, source: "live" } })),

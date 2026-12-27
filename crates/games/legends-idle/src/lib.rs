@@ -83,7 +83,7 @@ struct Analysis {
 fn analyse(context: &AdvisorContext, catalog: &Catalog, player: &Player) -> Analysis {
     let champions = player.advised(&context.goals);
     let gear = gear::plan(catalog, player, &context.goals, &champions, None);
-    let reserved = inventory::reserved(catalog, player, &gear);
+    let reserved = inventory::reserved(&gear);
     let craft = ornn::plan(catalog, player, &context.goals, &gear, &reserved);
     let inventory = inventory::sort(catalog, player, &gear, &craft);
     Analysis {

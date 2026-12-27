@@ -19,6 +19,11 @@ Paths are relative to the wiki. Exact rules have unit tests against published ex
 - **Damage and endurance of a champion**: attacks, abilities and items from the sheet, calibrated with observed damage shares when available. Rotations, movement, healing and conditional effects are ignored.
 - **Objective weights** between damage and endurance: XP, gold and loot 0.75; bosses 0.70; balanced 0.55; AFK 0.30. They order advice; they are not game rules.
 - **Gear threshold**: 3 %, the same the game uses for its own suggestions. Replacing an item whose effect is not computed: 10 %. Zone change: 10 %, and only between zones measured for at least 15 minutes near the same level (or estimated from one that was).
+- **Spare items**: kept only for a stated reason (locked, better at a later level, raises a better copy, wanted build, uncomputed legendary effect that fits). The rest is merged, melted or sold.
+  - *Merge*: only when the next letter would improve someone, and when `chance × gain ÷ copies consumed` beats melting the copies.
+  - *Melt*: cheapest gold per essence first, until the expected attempts to take the team's non-basic gear to +6 are covered (best gain per gold first, within the budget).
+  - *Sell*: everything else. Player market prices are unknown.
+- **Better copy of a worn item**: 0.5 %, because nothing is lost.
 - **Yasuo and Yone** (`/campeoes/yasuo`, `/campeoes/yone`): doubled critical chance, excess as attack damage and critical Q are exact. Q (and Yone's W) cooldown between the published start and minimum is assumed linear in attack speed.
 - **Pace out of focus**: XP difference between team updates at most 5 minutes apart. Gold and kills stay unknown. Dropped when the game's own report covers the same time.
 - **Talent order**: beam search (24) over legal purchases. Unconditional effects are computed, assuming a partial rank gives the share already paid. Path and key-node weights break ties.

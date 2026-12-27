@@ -110,6 +110,7 @@ impl Advice<'_> {
         self.talents(&mut out);
         self.craft(&mut out);
         self.hunts(&mut out);
+        self.melt(&mut out);
         self.inventory(&mut out);
         self.goals(&mut out);
         for rec in &mut out {
@@ -457,6 +458,18 @@ impl Advice<'_> {
             let item = &option.items[0];
             let champion = option.champion_id.as_deref();
             let (title, instruction) = match option.kind {
+                CraftKind::Merge if option.chance < 1.0 => (
+                    format!(
+                        "Arrisque {} {} {} no trio do Ornn",
+                        option.items.len(),
+                        item.name,
+                        option.from
+                    ),
+                    format!(
+                        "No Ornn, aba Juntar, tente com {} {} até sair um {} ou sobrarem 2 cópias.",
+                        item.name, option.from, option.to
+                    ),
+                ),
                 CraftKind::Merge => (
                     format!("Junte 3 {} {}", item.name, option.from),
                     format!(
@@ -496,10 +509,13 @@ impl Advice<'_> {
                 &["inventory", "account"],
             );
             rec.reason = match (option.kind, option.gain) {
-                (CraftKind::Merge, _) => format!(
-                    "Vira um item da letra {} sem gastar ouro. A chance publicada é de {:.0}%.",
+                (CraftKind::Merge, gain) => format!(
+                    "{:.0}% de chance por tentativa e {:.0}% no total. Um {} seria cerca de {} para {}, sem gastar ouro.",
+                    option.chance * 100.0,
+                    option.overall_chance * 100.0,
                     option.to,
-                    option.chance * 100.0
+                    percent(gain.unwrap_or(0.0)),
+                    champion.map_or("o time", |c| self.catalog.champion_name(c)),
                 ),
                 (_, Some(gain)) => format!(
                     "É o passo {order} do plano: cerca de {} para {} por {} de ouro em média.",
@@ -738,12 +754,126 @@ impl Advice<'_> {
         }
     }
 
+    /// One line per kind of item, most copies first, saying where to look for them.
+    fn piles(&self, list: &[&SortedItem], verb: &str) -> Vec<Step> {
+        let mut piles: Vec<(String, Vec<&SortedItem>)> = vec![];
+        for s in list {
+            let label = s.item.label();
+            match piles.iter_mut().find(|(l, _)| *l == label) {
+                Some((_, pile)) => pile.push(s),
+                None => piles.push((label, vec![s])),
+            }
+        }
+        let shown = 12;
+        let more = piles.len() > shown;
+        let mut steps: Vec<Step> = piles
+            .into_iter()
+            .take(shown)
+            .map(|(label, pile)| {
+                let banked = pile.iter().filter(|s| s.item.location == "bank").count();
+                let place = match banked {
+                    0 => String::new(),
+                    n if n == pile.len() => " (no baú)".into(),
+                    n => format!(" ({n} no baú)"),
+                };
+                let count = if pile.len() > 1 {
+                    format!("{}× ", pile.len())
+                } else {
+                    String::new()
+                };
+                let mut step = Step::new(format!("{verb} {count}{label}{place}."));
+                step.entity_ids = pile.iter().map(|s| s.item.id.clone()).collect();
+                step
+            })
+            .collect();
+        if more {
+            steps.push(Step::new("Veja a lista completa na tela Inventário."));
+        }
+        steps
+    }
+
+    fn melt(&self, out: &mut Vec<Recommendation>) {
+        for (letter, goal) in &self.craft.goals {
+            let list: Vec<&SortedItem> = self
+                .inventory
+                .iter()
+                .filter(|s| s.destination == Destination::Melt)
+                .filter(|s| s.essence.as_ref().is_some_and(|(l, _)| l == letter))
+                .collect();
+            if list.is_empty() {
+                continue;
+            }
+            let total: u32 = list
+                .iter()
+                .filter_map(|s| s.essence.as_ref())
+                .map(|e| e.1)
+                .sum();
+            let sale: f64 = list.iter().filter_map(|s| s.item.sell_value).sum();
+            let mut rec = self.base(
+                Category::Craft,
+                Priority::High,
+                &["melt", letter],
+                None,
+                format!(
+                    "Derreta {}: {}",
+                    plural(list.len(), "item", "itens"),
+                    plural(
+                        total as usize,
+                        &format!("essência {letter}"),
+                        &format!("essências {letter}")
+                    )
+                ),
+                &["inventory", "materials"],
+            );
+            rec.reason = format!(
+                "Você tem {} e levar os itens do time até +6 pede cerca de {}. Vendidos, dariam só {} de ouro.",
+                goal.have,
+                goal.needed,
+                thousands(sale)
+            );
+            let spared: Vec<String> = self
+                .inventory
+                .iter()
+                .filter(|s| s.destination != Destination::Melt && s.item.tier != "legendary")
+                .filter(|s| s.item.quality == *letter && s.item.refine == 0)
+                .filter(|s| !matches!(s.destination, Destination::Sell))
+                .filter(|s| crate::ornn::meltable(&s.item))
+                .map(|s| s.item.label())
+                .collect();
+            let mut shortcut = format!(
+                "No Ornn, aba Derreter, toque no molde da letra {letter}: ele marca todos de uma vez, menos lendários e refinados."
+            );
+            if !spared.is_empty() {
+                shortcut.push_str(&format!(" Desmarque {}.", spared.join(", ")));
+            }
+            rec.steps = vec![Step::new(shortcut)];
+            rec.steps.extend(self.piles(&list, "Derreta"));
+            rec.effects = vec![Effect {
+                metric: format!("Essências {letter}"),
+                before: Some(f64::from(goal.have)),
+                after: Some(f64::from(goal.have + total)),
+                unit: "".into(),
+                evidence: Evidence::Estimated,
+            }];
+            rec.risks = vec![
+                "Derreter não tem volta. Se pretende montar outro campeão, separe os itens dele antes.".into(),
+            ];
+            rec.confidence = Confidence::Medium;
+            rec.sources = vec![self.source("/sistemas/craft", Some("derreter"))];
+            out.push(rec);
+        }
+    }
+
     fn inventory(&self, out: &mut Vec<Recommendation>) {
-        let selling: Vec<&SortedItem> = self
+        let mut selling: Vec<&SortedItem> = self
             .inventory
             .iter()
             .filter(|s| s.destination == Destination::Sell)
             .collect();
+        selling.sort_by(|a, b| {
+            let value = |s: &SortedItem| s.item.sell_value.unwrap_or(0.0);
+            (b.item.is_gear().cmp(&a.item.is_gear())).then(value(b).total_cmp(&value(a)))
+        });
         let value: f64 = selling.iter().filter_map(|s| s.item.sell_value).sum();
         if selling.is_empty() || value <= 0.0 {
             return;
@@ -758,21 +888,13 @@ impl Advice<'_> {
             &["inventory"],
         );
         rec.reason = format!(
-            "{} sem uso para o time e {} de venda. Trancados, raros e já refinados ficam de fora.",
+            "{} que ninguém do time usa e que não rendem essência em falta, mais {} de venda.",
             plural(gear, "equipamento", "equipamentos"),
             plural(selling.len() - gear, "pilha", "pilhas"),
         );
-        rec.steps = selling
-            .iter()
-            .take(12)
-            .map(|s| Step::new(format!("Venda {}.", s.item.label())).entity(&s.item.id))
-            .collect();
-        if selling.len() > 12 {
-            rec.steps
-                .push(Step::new("Veja a lista completa na tela Inventário."));
-        }
+        rec.steps = self.piles(&selling, "Venda");
         rec.risks =
-            vec!["Vender não tem volta. Se pretende montar outro campeão, confira antes.".into()];
+            vec!["Vender não tem volta. Se pretende montar outro campeão, confira antes. O app não conhece os preços do Mercado entre jogadores.".into()];
         rec.effects = vec![Effect {
             metric: "Ouro".into(),
             before: self.player.account.gold,
