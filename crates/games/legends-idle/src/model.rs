@@ -7,8 +7,12 @@
 
 use crate::catalog::*;
 use crate::formulas::*;
-use crate::state::{Item, Player, Telemetry};
+use crate::state::{Item, Player, Telemetry, WornRef};
 use std::collections::BTreeMap;
+
+/// A sheet read a few levels ago, corrected by the published growth, still beats rebuilding the
+/// attributes without talents.
+const SHEET_LEVELS: u32 = 10;
 
 /// Pressure against which damage and survival are compared.
 #[derive(Debug, Clone, Copy)]
@@ -129,34 +133,62 @@ impl<'a> ChampionModel<'a> {
         let state = player.champions.get(champion_id);
         let growth = |stat| growth_at(champion, stat, level).unwrap_or(0.0);
         let base_attack_speed = growth_at(champion, "attackSpeed", 1).unwrap_or(0.65);
-        let observed = state
-            .filter(|s| s.level == level)
-            .and_then(|s| s.stats.clone());
-        let derived = observed.is_none();
-        let base = observed.map_or_else(
-            || {
-                let mut stats: Stats = ["ad", "hp", "armor", "mr", "critDamage", "moveSpeed"]
-                    .into_iter()
-                    .map(|k| (k.to_owned(), growth(k)))
-                    .collect();
-                stats.insert("attackSpeed".into(), growth("attackSpeed"));
-                for item in player.worn(champion_id) {
-                    add_stats(
-                        &mut stats,
-                        &effective_stats(item, level),
-                        base_attack_speed,
-                        1.0,
-                    );
+        let sheet = state
+            .filter(|s| s.level.abs_diff(level) <= SHEET_LEVELS)
+            .and_then(|s| Some((s, s.stats.clone()?)));
+        let derived = sheet.is_none();
+        let mut base = Stats::new();
+        let mut read = Stats::new();
+        if let Some((state, stats)) = sheet {
+            base = stats;
+            // The sheet calls it `maxHp`; items call it `hp`.
+            let hp = get(&base, "maxHp");
+            base.insert("hp".into(), hp);
+            read = base.clone();
+            for (sheet_key, stat) in [
+                ("ad", "ad"),
+                ("baseAd", "ad"),
+                ("hp", "hp"),
+                ("armor", "armor"),
+                ("mr", "mr"),
+                ("attackSpeed", "attackSpeed"),
+            ] {
+                let gained = growth(stat) - growth_at(champion, stat, state.level).unwrap_or(0.0);
+                *base.entry(sheet_key.into()).or_default() += gained;
+            }
+            if let Some(was) = state
+                .worn
+                .as_ref()
+                .filter(|_| player.knows_gear(champion_id))
+            {
+                let now: Vec<&Item> = player.worn(champion_id).collect();
+                let same = |w: &WornRef, i: &Item| w.id == i.id && w.refine == i.refine;
+                for old in was.iter().filter(|w| !now.iter().any(|i| same(w, i))) {
+                    let item = effective_stats(&player.as_worn(old, catalog), level);
+                    add_stats(&mut base, &item, base_attack_speed, -1.0);
                 }
-                stats
-            },
-            |mut stats| {
-                // The sheet calls it `maxHp`; items call it `hp`.
-                let hp = get(&stats, "maxHp");
-                stats.insert("hp".into(), hp);
-                stats
-            },
-        );
+                for new in now.iter().filter(|i| !was.iter().any(|w| same(w, i))) {
+                    let item = effective_stats(new, level);
+                    add_stats(&mut base, &item, base_attack_speed, 1.0);
+                }
+            }
+        } else {
+            for stat in [
+                "ad",
+                "hp",
+                "armor",
+                "mr",
+                "critDamage",
+                "moveSpeed",
+                "attackSpeed",
+            ] {
+                base.insert(stat.into(), growth(stat));
+            }
+            for item in player.worn(champion_id) {
+                let item = effective_stats(item, level);
+                add_stats(&mut base, &item, base_attack_speed, 1.0);
+            }
+        }
         let mut model = Self {
             champion,
             factors: rules
@@ -185,7 +217,7 @@ impl<'a> ChampionModel<'a> {
             calibrated: false,
         };
         if !derived {
-            model.counted_overflow = model.overflow_damage(&model.base);
+            model.counted_overflow = model.overflow_damage(&read);
         }
         if let Some(telemetry) = player.telemetry.get(champion_id) {
             model.calibrate(telemetry);

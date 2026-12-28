@@ -11,6 +11,17 @@ use ts_rs::TS;
 pub const SCHEMA: u32 = 1;
 const MAX_ITEMS: usize = 5_000;
 
+impl From<&Item> for WornRef {
+    fn from(item: &Item) -> Self {
+        Self {
+            id: item.id.clone(),
+            item_id: item.item_id.clone(),
+            quality: item.quality.clone(),
+            refine: item.refine,
+        }
+    }
+}
+
 /// Gold, bag and roster slots: shared by every champion of the account.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
@@ -146,6 +157,9 @@ pub struct ChampionState {
     pub power: Option<f64>,
     /// Attributes in champion units, items and talents included.
     pub stats: Option<Stats>,
+    /// What was worn when the attributes were read. They stay useful after a swap only because
+    /// the difference is known.
+    pub worn: Option<Vec<WornRef>>,
     pub tree: Option<TreeState>,
 }
 
@@ -311,6 +325,7 @@ impl Builder<'_> {
                 level,
                 power: character.get("power").and_then(Value::as_f64),
                 stats: Some(stats),
+                worn: None, // filled by `sign_sheets`
                 tree: tree.clone(),
             };
             self.put(&format!("champion:{id}"), &state, Completeness::Complete);
@@ -482,6 +497,27 @@ fn is_slug(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// Notes on every attribute sheet what the champion wore at that moment. The bag is only sent when
+/// it changes, so a sheet without one refers to the last list known.
+pub fn sign_sheets(known: &BTreeMap<String, Section>, sections: &mut BTreeMap<String, Section>) {
+    let worn: BTreeMap<String, Vec<WornRef>> = sections
+        .keys()
+        .filter_map(|name| name.strip_prefix("champion:"))
+        .filter_map(|id| {
+            let name = format!("worn:{id}");
+            let list: Vec<Item> = de(&sections.get(&name).or(known.get(&name))?.data)?;
+            Some((id.to_owned(), list.iter().map(WornRef::from).collect()))
+        })
+        .collect();
+    for (id, list) in worn {
+        if let Some(section) = sections.get_mut(&format!("champion:{id}"))
+            && section.data.get("worn").is_none_or(Value::is_null)
+        {
+            section.data["worn"] = serde_json::to_value(list).unwrap_or_default();
+        }
+    }
+}
+
 /// Accepts connector sections (`me`, `champions`, `claim`, `missions`, `vault`, `gear`,
 /// `trees`) and already normalised ones
 /// (exports and manual entry). Unknown sections are reported, never stored.
@@ -556,6 +592,10 @@ pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
     if b.sections.is_empty() {
         return Err(invalid("*", "nenhuma seção reconhecida"));
     }
+    if raw.source != DataSource::Live {
+        // Live messages are signed by the tracker, which also knows the previous lists.
+        sign_sheets(&BTreeMap::new(), &mut b.sections);
+    }
     Ok(NormalizedSnapshot {
         game_id: raw.game_id.clone(),
         account_key: raw.account_key.clone(),
@@ -581,6 +621,9 @@ pub struct Player {
     pub missions: Vec<Mission>,
     pub materials: Option<Materials>,
     pub seen: BTreeMap<String, Millis>,
+    /// Champions whose gear changed after the last time it was read. Nothing about their slots may
+    /// be claimed until the game shows them again.
+    pub outdated: BTreeSet<String>,
 }
 
 impl Player {
@@ -637,8 +680,34 @@ impl Player {
                 .or_default();
             state.level = state.level.max(member.level);
         }
-        player.items = merge_items(context, catalog, &player.roster);
+        let ids: Vec<String> = player.roster.keys().cloned().collect();
+        for id in ids {
+            // The page load and the open bag both list what a champion wears.
+            let at = player.seen_at(&["roster"]);
+            let seen = player.seen.entry(format!("worn:{id}")).or_default();
+            *seen = at.max(*seen);
+        }
+        (player.items, player.outdated) = merge_items(context, catalog, &player.roster);
         player
+    }
+
+    /// Whether the list of worn items is complete and current.
+    pub fn knows_gear(&self, champion: &str) -> bool {
+        self.seen.contains_key(&format!("worn:{champion}")) && !self.outdated.contains(champion)
+    }
+
+    /// The instance as it was when worn, even if it was refined, sold or moved since.
+    pub fn as_worn(&self, worn: &WornRef, catalog: &Catalog) -> Item {
+        let now = self.items.iter().find(|i| i.id == worn.id);
+        match now {
+            Some(item) if item.refine == worn.refine => item.clone(),
+            _ => {
+                let mut item = derive_item(worn, "", catalog);
+                item.band_born = now.and_then(|i| i.band_born);
+                item.band_raised = now.and_then(|i| i.band_raised);
+                item
+            }
+        }
     }
 
     pub fn is_active(&self, champion: &str) -> bool {
@@ -692,62 +761,121 @@ impl Player {
     }
 }
 
-/// Combines the bag, the bank and what every champion wears into one table of instances.
-/// When two sections disagree about an instance, the most recent observation wins.
+/// One complete statement the game made about where items are.
+enum Seen<'a> {
+    Bank(Vec<Item>),
+    Roster(&'a BTreeMap<String, RosterEntry>),
+    Worn(&'a str, Vec<Item>),
+    /// The shared bag, plus what the focused champion wears.
+    Bag(Vec<Item>),
+}
+
+#[derive(Default)]
+struct Ledger {
+    items: BTreeMap<String, Item>,
+    outdated: BTreeSet<String>,
+}
+
+impl Ledger {
+    /// Records where an item is now. If it was on another champion, that champion's list is old:
+    /// something took its place and only the game knows what.
+    fn place(&mut self, item: Item) {
+        let before = self
+            .items
+            .get(&item.id)
+            .and_then(|old| old.worn_by.clone())
+            .filter(|owner| item.worn_by.as_ref() != Some(owner));
+        self.outdated.extend(before);
+        self.items.insert(item.id.clone(), item);
+    }
+
+    /// Starts a new complete list for a champion.
+    fn undress(&mut self, champion: &str) {
+        for item in self.items.values_mut() {
+            if item.worn_by.as_deref() == Some(champion) {
+                item.worn_by = None;
+                item.location = "bag".into();
+            }
+        }
+    }
+
+    fn apply(&mut self, seen: Seen, catalog: &Catalog) {
+        match seen {
+            Seen::Bank(list) => {
+                self.items.retain(|_, i| i.location != "bank");
+                for mut item in list {
+                    item.location = "bank".into();
+                    item.worn_by = None;
+                    self.place(item);
+                }
+            }
+            Seen::Bag(list) => {
+                self.items.retain(|_, i| i.location != "bag");
+                for item in list {
+                    self.place(item);
+                }
+            }
+            Seen::Worn(champion, list) => {
+                self.undress(champion);
+                for item in list {
+                    self.place(item);
+                }
+                self.outdated.remove(champion);
+            }
+            Seen::Roster(roster) => {
+                for id in roster.keys() {
+                    self.undress(id);
+                }
+                for (id, worn) in roster
+                    .iter()
+                    .flat_map(|(id, r)| r.worn.iter().map(move |w| (id, w)))
+                {
+                    let known = self.items.get(&worn.id);
+                    let mut item = match known {
+                        Some(item) if item.refine == worn.refine => item.clone(),
+                        _ => {
+                            let mut item = derive_item(worn, id, catalog);
+                            item.band_born = known.and_then(|i| i.band_born);
+                            item.band_raised = known.and_then(|i| i.band_raised);
+                            item
+                        }
+                    };
+                    item.location = "worn".into();
+                    item.worn_by = Some(id.clone());
+                    self.place(item);
+                }
+                self.outdated.retain(|id| !roster.contains_key(id));
+            }
+        }
+    }
+}
+
+/// Replays what the game said, oldest first, into one table of instances. Each statement replaces
+/// only what it covers, so an item is always where it was seen last.
 fn merge_items(
     context: &AdvisorContext,
     catalog: &Catalog,
     roster: &BTreeMap<String, RosterEntry>,
-) -> Vec<Item> {
-    let time = |name: &str| context.sections.get(name).map_or(0, |s| s.observed_at);
-    let read = |name: &str| -> Vec<Item> {
-        context
-            .sections
-            .get(name)
-            .and_then(|s| de(&s.data))
-            .unwrap_or_default()
-    };
-    let mut items: BTreeMap<String, Item> = BTreeMap::new();
-    for mut item in read("bank") {
-        item.location = "bank".into();
-        item.worn_by = None;
-        items.insert(item.id.clone(), item);
+) -> (Vec<Item>, BTreeSet<String>) {
+    let mut history: Vec<(Millis, u8, Seen)> = vec![];
+    for (name, section) in &context.sections {
+        let list = || de::<Vec<Item>>(&section.data).unwrap_or_default();
+        // Within one message the most detailed source goes last.
+        let (rank, seen) = match (name.as_str(), name.split_once(':')) {
+            ("bank", _) => (0, Seen::Bank(list())),
+            ("roster", _) => (1, Seen::Roster(roster)),
+            ("inventory", _) => (3, Seen::Bag(list())),
+            (_, Some(("worn", id))) => (2, Seen::Worn(id, list())),
+            _ => continue,
+        };
+        history.push((section.observed_at, rank, seen));
     }
-    for item in read("inventory") {
-        items.insert(item.id.clone(), item);
+    history.sort_by_key(|(at, rank, _)| (*at, *rank));
+    let mut ledger = Ledger::default();
+    for (_, _, seen) in history {
+        ledger.apply(seen, catalog);
     }
-    let roster_is_newer = time("roster") >= time("inventory");
-    for entry in roster.values() {
-        let listed: BTreeSet<&str> = entry.worn.iter().map(|w| w.id.as_str()).collect();
-        if roster_is_newer {
-            for item in items.values_mut() {
-                if item.worn_by.as_deref() == Some(&entry.id) && !listed.contains(item.id.as_str())
-                {
-                    item.worn_by = None;
-                    item.location = "bag".into();
-                }
-            }
-        }
-        for worn in &entry.worn {
-            match items.get_mut(&worn.id) {
-                Some(item) => {
-                    if roster_is_newer {
-                        item.worn_by = Some(entry.id.clone());
-                        item.location = "worn".into();
-                    }
-                    item.refine = item.refine.max(worn.refine);
-                }
-                None => {
-                    let observed = read(&format!("worn:{}", entry.id))
-                        .into_iter()
-                        .find(|i| i.id == worn.id && i.refine >= worn.refine);
-                    let item = observed.unwrap_or_else(|| derive_item(worn, &entry.id, catalog));
-                    items.insert(worn.id.clone(), item);
-                }
-            }
-        }
-    }
-    items.into_values().collect()
+    (ledger.items.into_values().collect(), ledger.outdated)
 }
 
 /// Items worn by champions out of focus arrive without attributes: compute them from the ruleset.

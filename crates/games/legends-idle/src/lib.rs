@@ -147,6 +147,7 @@ impl GamePlugin for LegendsIdle {
         recent: &[ActivitySession],
         snapshot: &mut NormalizedSnapshot,
     ) {
+        state::sign_sheets(known, &mut snapshot.sections);
         pace::track(known, recent, snapshot);
     }
 

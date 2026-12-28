@@ -55,6 +55,8 @@ struct Seat<'a> {
     model: ChampionModel<'a>,
     stats: crate::catalog::Stats,
     items: Vec<Item>,
+    /// The list of worn items is old: no change may be suggested.
+    frozen: bool,
 }
 
 fn change(before: f64, after: f64) -> f64 {
@@ -94,6 +96,7 @@ pub fn plan(
                 },
                 stats: model.base.clone(),
                 items: player.worn(id).cloned().collect(),
+                frozen: !player.knows_gear(id),
                 id: id.clone(),
                 model,
             })
@@ -119,7 +122,7 @@ pub fn plan(
     for _ in 0..max_rounds {
         // (weighted gain, seat, item to add, index removed)
         let mut best: Option<(f64, usize, String, Option<usize>)> = None;
-        for (s, seat) in seats.iter().enumerate() {
+        for (s, seat) in seats.iter().enumerate().filter(|(_, s)| !s.frozen) {
             let before = seat.model.evaluate(&seat.stats, &Modifiers::default());
             for item in pool.values() {
                 if !can_wear(item, seat.model.level) {

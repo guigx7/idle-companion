@@ -6,6 +6,8 @@ import { CHANNEL } from "./protocol";
 import * as clean from "./sanitize";
 
 const BATCH_MS = 10_000;
+/** Items on the move: the app compares reading times, so these go out almost at once. */
+const ITEMS_MS = 400;
 const WATCHED: Record<string, true> = {
   "/api/me": true,
   "/api/champions": true,
@@ -21,6 +23,7 @@ type Sections = Record<string, unknown>;
 let account: { key: string; name?: string } | null = null;
 let pending: Sections = {};
 let timer: number | undefined;
+let due = Infinity;
 let lastUrgent = "";
 const totals = new clean.HuntTotals();
 
@@ -33,15 +36,20 @@ async function pseudonym(id: string): Promise<string> {
 function flush(): void {
   if (timer !== undefined) clearTimeout(timer);
   timer = undefined;
+  due = Infinity;
   if (!account || Object.keys(pending).length === 0) return;
   const message = { account: account.key, name: account.name, at: Date.now(), sections: pending };
   pending = {};
   window.postMessage({ channel: CHANNEL, body: JSON.stringify(message) }, location.origin);
 }
 
-function schedule(now: boolean): void {
-  if (now) flush();
-  else timer ??= window.setTimeout(flush, BATCH_MS);
+function schedule(delay: number): void {
+  if (delay === 0) return flush();
+  const at = Date.now() + delay;
+  if (at >= due) return;
+  if (timer !== undefined) clearTimeout(timer);
+  due = at;
+  timer = window.setTimeout(flush, delay);
 }
 
 async function observe(path: string, body: unknown): Promise<void> {
@@ -57,29 +65,30 @@ async function observe(path: string, body: unknown): Promise<void> {
     account = { key, name: who.name };
     const sheet = clean.character((body as { character?: unknown }).character);
     if (sheet) pending.me = { character: sheet };
-    schedule(true);
+    schedule(0);
   } else if (path === "/api/champions") {
     const roster = clean.champions(body);
     if (roster) pending.champions = roster;
-    schedule(false);
+    schedule(ITEMS_MS);
   } else if (path === "/api/missions") {
     const missions = clean.missions(body);
     if (missions) pending.missions = missions;
-    schedule(false);
+    schedule(BATCH_MS);
   } else if (path === "/api/bank") {
     const vault = clean.vault(body);
     if (vault) pending.vault = vault;
-    schedule(false);
+    schedule(ITEMS_MS);
   } else if (path !== "/api/idle/claim") {
     const [, isGear, wearer, planter] = PER_CHAMPION.exec(path) ?? [];
     const [section, id, data] = isGear ? ["gear", wearer!, clean.gear(body)] as const : ["trees", planter!, clean.tree(body)] as const;
     if (data) pending[section] = { ...(pending[section] as Sections | undefined), [id]: data };
-    schedule(false);
+    schedule(ITEMS_MS);
   } else {
     const claim = clean.claim(body, totals);
     if (!claim) return;
     const previous = pending.claim as { character?: Record<string, unknown> } | undefined;
     const sheet = claim.character as Record<string, unknown> | undefined;
+    const bagChanged = sheet?.inventory !== undefined;
     // The bag only comes when it changes: do not lose it inside a batch.
     if (sheet && !sheet.inventory && previous?.character?.inventory &&
         previous.character.championId === sheet.championId) {
@@ -87,7 +96,7 @@ async function observe(path: string, body: unknown): Promise<void> {
     }
     pending.claim = claim;
     const urgent = clean.urgentKey(claim);
-    schedule(urgent !== lastUrgent);
+    schedule(urgent !== lastUrgent ? 0 : bagChanged ? ITEMS_MS : BATCH_MS);
     lastUrgent = urgent;
   }
 }

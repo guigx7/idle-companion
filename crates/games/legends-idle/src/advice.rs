@@ -47,6 +47,16 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// "A, B e C".
+pub fn listing<T: AsRef<str>>(names: &[T]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} e {last}", rest.join(", ")),
+        Some((last, _)) => (*last).to_owned(),
+        None => String::new(),
+    }
+}
+
 fn objective_label(id: &str) -> &'static str {
     crate::OBJECTIVES
         .iter()
@@ -106,6 +116,7 @@ impl Advice<'_> {
     pub fn all(&self) -> Vec<Recommendation> {
         let mut out = vec![];
         self.team(&mut out);
+        self.reading(&mut out);
         self.gear(&mut out);
         self.talents(&mut out);
         self.craft(&mut out);
@@ -226,15 +237,47 @@ impl Advice<'_> {
         }
     }
 
+    /// Asks for the one thing the app cannot do alone: open the bag so the game shows everything.
+    fn reading(&self, out: &mut Vec<Recommendation>) {
+        let old: Vec<&str> = self
+            .gear
+            .iter()
+            .filter(|p| !self.player.knows_gear(&p.champion_id))
+            .map(|p| self.catalog.champion_name(&p.champion_id))
+            .collect();
+        let materials = self.player.materials.is_none() && self.player.account.gold.is_some();
+        if old.is_empty() && !materials {
+            return;
+        }
+        let mut rec = self.base(
+            Category::Inventory,
+            Priority::High,
+            &["read"],
+            None,
+            "Abra a mochila no jogo (tecla I)".into(),
+            &["team"],
+        );
+        rec.reason = if old.is_empty() {
+            "Falta ler o baú e as essências.".into()
+        } else {
+            format!(
+                "Os itens de {} mudaram desde a última leitura. Até lá, o app não sugere trocas para não errar.",
+                listing(&old)
+            )
+        };
+        rec.steps = vec![Step::new(
+            "Aperte I no jogo e espere uns segundos. O app lê baú, essências, itens e talentos do time sozinho.",
+        )];
+        rec.confidence = Confidence::High;
+        rec.sources = vec![self.source("/sistemas/mochila-e-banco", None)];
+        out.push(rec);
+    }
+
     fn gear(&self, out: &mut Vec<Recommendation>) {
         for plan in self.gear.iter().filter(|p| !p.swaps.is_empty()) {
             let name = self.catalog.champion_name(&plan.champion_id);
-            let sheet = format!("champion:{}", plan.champion_id);
-            let sections: Vec<&str> = if plan.derived_stats {
-                vec!["inventory", "roster"]
-            } else {
-                vec!["inventory", &sheet]
-            };
+            let worn = format!("worn:{}", plan.champion_id);
+            let sections = ["inventory", worn.as_str()];
             let ids: Vec<&str> = plan.swaps.iter().map(|s| s.add.id.as_str()).collect();
             let gain: f64 = plan.swaps.iter().map(|s| s.gain).sum();
             let mut rec = self.base(
@@ -950,6 +993,7 @@ pub fn mission_label(catalog: &Catalog, mission: &crate::state::Mission) -> Stri
     match mission.metric.as_str() {
         "champion" => format!("caçar {} com {}", hours(), catalog.champion_name(subject)),
         "hunt" => format!("caçar {}", hours()),
+        "zone" => format!("caçar {} em {}", hours(), catalog.zone_name(subject)),
         "kills" => format!("abater {} monstros", thousands(mission.target)),
         "gear" => format!("achar {} equipamentos", thousands(mission.target)),
         "refine" => format!("refinar {} vezes", thousands(mission.target)),

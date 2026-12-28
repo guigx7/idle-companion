@@ -1142,3 +1142,147 @@ fn one_spare_copy_is_kept_only_while_someone_could_wear_it() {
     let kept = ["s1", "s2"].map(|id| destination_of(&analysis, id).0 == Keep);
     assert!(!kept[1], "the weaker copy is never kept");
 }
+
+fn worn_item(id: &str, item: &str, equipped: bool) -> Value {
+    json!({ "id": id, "itemId": item, "tier": "epic", "quality": "A", "equipped": equipped,
+            "stats": { "ad": 10.0 }, "band": { "born": 1 } })
+}
+
+/// Seven full slots on both champions, as listed by the page load.
+fn full_team(at: Millis) -> RawSnapshot {
+    let worn: Vec<Value> = [
+        "dagger",
+        "long-sword",
+        "pickaxe",
+        "noonquiver",
+        "giants-belt",
+        "chain-vest",
+        "boots",
+    ]
+    .iter()
+    .map(|i| json!({ "id": format!("w-{i}"), "itemId": i, "quality": "A", "refine": 0 }))
+    .collect();
+    let mut page = raw(json!({ "champions": [
+        { "id": "yone", "level": 30, "worn": [] }, { "id": "yasuo", "level": 30, "worn": worn }
+    ] }));
+    page.captured_at = at;
+    page
+}
+
+fn focus_on_yone(at: Millis, bag: Vec<Value>) -> RawSnapshot {
+    let mut claim = raw(json!({ "claim": {
+        "team": [
+            { "championId": "yone", "slot": 1, "level": 30, "focused": true, "hunting": true, "zoneId": "mid-lane" },
+            { "championId": "yasuo", "slot": 2, "level": 30, "hunting": true, "zoneId": "mid-lane" }
+        ],
+        "character": { "championId": "yone", "level": 30, "inventory": bag }
+    } }));
+    claim.captured_at = at;
+    claim
+}
+
+fn mentions_free_slot(ctx: &AdvisorContext, champion: &str) -> bool {
+    LegendsIdle::default()
+        .recommend(ctx)
+        .unwrap()
+        .iter()
+        .filter(|r| r.champion_ids.iter().any(|c| c == champion))
+        .flat_map(|r| &r.steps)
+        .any(|s| s.instruction.contains("espaço livre"))
+}
+
+#[test]
+fn a_full_champion_is_never_told_to_use_a_free_slot() {
+    // The bag opened after the page load, with a new item in place of the dagger.
+    let mut worn: Vec<Value> = [
+        "long-sword",
+        "pickaxe",
+        "noonquiver",
+        "giants-belt",
+        "chain-vest",
+        "boots",
+    ]
+    .iter()
+    .map(|i| worn_item(&format!("w-{i}"), i, true))
+    .collect();
+    worn.push(worn_item("new", "negatron-cloak", true));
+    let mut opened = raw(json!({ "gear": { "yasuo": { "worn": worn } } }));
+    opened.captured_at = NOW - 2000;
+    let bag = vec![
+        worn_item("w-dagger", "dagger", false),
+        worn_item("spare", "serrated-dirk", false),
+    ];
+    let ctx = context(&[
+        full_team(NOW - 3000),
+        opened,
+        focus_on_yone(NOW - 1000, bag),
+    ]);
+    let (_, player) = load(&ctx);
+    assert_eq!(player.worn("yasuo").count(), 7);
+    assert!(player.knows_gear("yasuo"));
+    assert!(player.worn("yasuo").any(|i| i.id == "new"));
+    assert!(!mentions_free_slot(&ctx, "yasuo"));
+}
+
+#[test]
+fn an_old_list_of_worn_items_silences_gear_advice_and_asks_to_open_the_bag() {
+    // The dagger is back in the bag, so something else took its place and nobody said what.
+    let bag = vec![
+        worn_item("w-dagger", "dagger", false),
+        worn_item("spare", "serrated-dirk", false),
+    ];
+    let ctx = context(&[full_team(NOW - 3000), focus_on_yone(NOW - 1000, bag)]);
+    let (_, player) = load(&ctx);
+    assert!(!player.knows_gear("yasuo"));
+    assert!(player.knows_gear("yone"));
+    assert!(!mentions_free_slot(&ctx, "yasuo"));
+    let advice = LegendsIdle::default().recommend(&ctx).unwrap();
+    let ask = advice.iter().find(|r| r.title.contains("Abra a mochila"));
+    assert!(ask.unwrap().reason.contains("YASUO"));
+}
+
+#[test]
+fn an_item_leaves_the_bag_when_a_newer_reading_no_longer_shows_it() {
+    let ctx = context(&[
+        focus_on_yone(NOW - 2000, vec![worn_item("sold", "dagger", false)]),
+        focus_on_yone(NOW - 1000, vec![worn_item("kept", "pickaxe", false)]),
+    ]);
+    let mut moved = raw(json!({ "vault": { "items": [worn_item("kept", "pickaxe", false)] } }));
+    moved.captured_at = NOW;
+    let (_, player) = load(&ctx);
+    assert_eq!(player.items.len(), 1);
+    let mut all = ctx;
+    let bank = LegendsIdle::default().validate_snapshot(&moved).unwrap();
+    all.sections.extend(bank.sections);
+    let (_, player) = load(&all);
+    assert_eq!(player.items.len(), 1);
+    assert_eq!(player.items[0].location, "bank");
+}
+
+#[test]
+fn an_attribute_sheet_follows_what_changed_since_it_was_read() {
+    use crate::model::{ChampionModel, Target};
+    let sheet = |at: Millis, item: &str| {
+        let mut s = raw(
+            json!({ "me": { "character": { "championId": "yone", "level": 30,
+            "stats": { "ad": 300.0, "baseAd": 180.0, "maxHp": 2000.0, "attackSpeed": 1.0 },
+            "inventory": [worn_item(item, item, true)] } } }),
+        );
+        s.captured_at = at;
+        s
+    };
+    let mut ctx = context(&[sheet(NOW - 1000, "dagger")]);
+    let mut worn = raw(json!({ "gear": { "yone": { "worn": [] } } }));
+    worn.captured_at = NOW;
+    let later = LegendsIdle::default().validate_snapshot(&worn).unwrap();
+    let ad = |ctx: &AdvisorContext| {
+        let (catalog, player) = load(ctx);
+        let model = ChampionModel::build(&catalog, &player, "yone", Target::default()).unwrap();
+        assert!(!model.derived);
+        model.base["ad"]
+    };
+    assert_eq!(ad(&ctx), 300.0);
+    ctx.sections.extend(later.sections);
+    // Ten attack damage, slightly less at level 30 because the item is from an old band.
+    assert!((290.0..290.5).contains(&ad(&ctx)));
+}
