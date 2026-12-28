@@ -6,13 +6,16 @@ import { cn } from "@/lib/cn";
 import { useUi } from "@/lib/store";
 import { Button } from "./ui/button";
 
-export function Screen({ title, lead, actions, children }: { title: ReactNode; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Screen({ title, lead, actions, figure, children }: { figure?: ReactNode; title: ReactNode; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-auto max-w-[1240px] animate-fade px-8 pt-8 pb-16">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div>
-          <h1>{title}</h1>
-          {lead && <p className="mt-1 max-w-[68ch] text-[15px] leading-6 text-soft">{lead}</p>}
+        <div className="flex items-center gap-5">
+          {figure}
+          <div>
+            <h1>{title}</h1>
+            {lead && <p className="mt-1 max-w-[68ch] text-[15px] leading-6 text-soft">{lead}</p>}
+          </div>
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

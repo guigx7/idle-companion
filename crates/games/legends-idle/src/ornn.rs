@@ -5,6 +5,7 @@ use crate::catalog::*;
 use crate::formulas::*;
 use crate::gear::{Fit, GearPlan, best_upgrade};
 use crate::model::*;
+use crate::outlook;
 use crate::state::{Item, Player};
 use idle_core::Goals;
 use serde::Serialize;
@@ -13,8 +14,6 @@ use ts_rs::TS;
 
 /// Below this gain, refining is not worth interrupting the player.
 const MIN_REFINE_GAIN: f64 = 0.002;
-/// Last refine level without the risk of going backwards.
-const SAFE_REFINE: u8 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -64,7 +63,7 @@ pub struct CraftOption {
     pub gold_after: Option<f64>,
 }
 
-/// Essence of one letter that refining the team's gear to +6 is expected to take.
+/// Essence of one letter that refining the gear that will stay is expected to take.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -81,6 +80,15 @@ impl EssenceGoal {
     }
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PassingItem {
+    pub champion_id: String,
+    pub item: Item,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -92,6 +100,8 @@ pub struct CraftPlan {
     /// By letter. Empty while the stock is unknown.
     pub goals: BTreeMap<String, EssenceGoal>,
     pub options: Vec<CraftOption>,
+    /// Worn or about to be, but on their way out: not worth gold or essence.
+    pub passing: Vec<PassingItem>,
     /// Shown when nothing is worth doing now.
     pub hold_reason: Option<String>,
 }
@@ -229,8 +239,8 @@ fn merge_option(
     }
 }
 
-/// Essence worth having: what takes the team's lasting gear to +6, best gain per gold first, while
-/// the gold allows. Basic items are left out because they are meant to be replaced.
+/// Essence worth having: what refines the gear that will stay, best gain per gold first, while the
+/// gold allows.
 fn essence_goals(
     catalog: &Catalog,
     rules: &CraftRules,
@@ -247,15 +257,15 @@ fn essence_goals(
         else {
             continue;
         };
-        for item in plan
-            .proposed
-            .iter()
-            .filter(|i| i.refine < SAFE_REFINE && i.tier != "basic")
-        {
+        for item in &plan.proposed {
             let quality = item.quality_index();
-            let odds = refine_odds(rules, quality, item.refine, SAFE_REFINE, item.refine_fails);
+            let Some(outlook) = outlook::of(catalog, player, &plan.champion_id, item) else {
+                continue;
+            };
+            let to = outlook.refine_to;
+            let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails);
             let Some(odds) = odds else { continue };
-            let gain = refine_gain_for(rules, &model, plan, item, SAFE_REFINE);
+            let gain = refine_gain_for(rules, &model, plan, item, to);
             if gain >= MIN_REFINE_GAIN {
                 let letter = QUALITIES[essence_quality(quality)];
                 wishes.push((gain, odds.expected_attempts, odds.expected_gold, letter));
@@ -304,6 +314,7 @@ pub fn plan(
     let spendable = (gold.unwrap_or(0.0) - reserved).max(0.0);
     let essence = player.materials.as_ref().map(|m| m.essence.clone());
     let mut options = vec![];
+    let mut passing = vec![];
 
     let essence_goals = essence.as_ref().map_or_else(BTreeMap::new, |stock| {
         essence_goals(catalog, rules, player, gear, stock, spendable)
@@ -328,12 +339,23 @@ pub fn plan(
         else {
             continue;
         };
-        for item in champion.proposed.iter().filter(|i| i.refine < 10) {
+        for item in &champion.proposed {
+            let Some(outlook) = outlook::of(catalog, player, &champion.champion_id, item) else {
+                continue;
+            };
+            if !outlook.lasts {
+                passing.push(PassingItem {
+                    champion_id: champion.champion_id.clone(),
+                    item: item.clone(),
+                    reason: outlook.reason,
+                });
+            }
             options.extend(refine_option(
                 rules,
                 &model,
                 champion,
                 item,
+                outlook.refine_to,
                 essence.as_ref(),
                 spendable,
             ));
@@ -388,6 +410,8 @@ pub fn plan(
             "Abra a mochila no jogo (tecla I) para o app ler suas essências e saber se vale refinar.".to_owned()
         } else if options.iter().any(|o| o.kind == CraftKind::Refine) {
             "Guarde os recursos: nenhuma melhoria cabe no orçamento no pior caso.".to_owned()
+        } else if !passing.is_empty() {
+            "Não refine nada agora: tudo que o time usa ainda vai ser trocado, ou já está no ponto certo.".to_owned()
         } else {
             "Guarde os recursos: nenhuma operação traz ganho relevante agora.".to_owned()
         }
@@ -399,6 +423,7 @@ pub fn plan(
         essence,
         goals: essence_goals,
         options,
+        passing,
         hold_reason,
     }
 }
@@ -437,51 +462,37 @@ fn refine_gain_for(
     score(before, after, &plan.objective)
 }
 
+/// Takes an item that will stay as far as it is worth going and the resources allow, in one step.
+#[allow(clippy::too_many_arguments)]
 fn refine_option(
     rules: &CraftRules,
     model: &ChampionModel,
     plan: &GearPlan,
     item: &Item,
+    target: u8,
     essence: Option<&BTreeMap<String, u32>>,
     spendable: f64,
 ) -> Option<CraftOption> {
     let quality = item.quality_index();
-    // Ranked by: worth doing, affordable, gain per gold at risk.
-    type Ranked = ((bool, bool), f64, u8, f64, RefineOdds);
-    let mut best: Option<Ranked> = None;
-    for to in item.refine + 1..=(item.refine + 3).min(10) {
-        let odds = refine_odds(rules, quality, item.refine, to, item.refine_fails)?;
-        let gain = refine_gain_for(rules, model, plan, item, to);
-        let efficiency = gain / odds.worst_gold.unwrap_or(odds.expected_gold * 2.0);
-        let fits = odds.worst_gold.unwrap_or(odds.expected_gold) <= spendable;
-        let rank = (gain >= MIN_REFINE_GAIN, fits);
-        if best
-            .as_ref()
-            .is_none_or(|(r, e, ..)| rank > *r || rank == *r && efficiency > *e)
-        {
-            best = Some((rank, efficiency, to, gain, odds));
-        }
-    }
-    let ((worthwhile, _), _, to, gain, odds) = best?;
+    let stock = essence.map(|e| {
+        let letter = QUALITIES[essence_quality(quality)];
+        e.get(letter).copied().unwrap_or(0)
+    });
+    let odds_to = |to| refine_odds(rules, quality, item.refine, to, item.refine_fails);
+    let affordable = |odds: &RefineOdds| {
+        odds.worst_gold.is_some_and(|g| g <= spendable)
+            && stock.is_none_or(|have| odds.worst_attempts.is_some_and(|w| w <= have))
+    };
+    let to = (item.refine + 1..=target)
+        .rev()
+        .find(|to| odds_to(*to).is_some_and(|o| affordable(&o)))
+        .unwrap_or(target);
+    let odds = odds_to(to)?;
+    let gain = refine_gain_for(rules, model, plan, item, to);
+    let worthwhile = gain >= MIN_REFINE_GAIN;
     let letter = QUALITIES[essence_quality(quality)];
     let have = essence.map(|e| e.get(letter).copied().unwrap_or(0));
-    let mut risks = vec![];
     let mut blockers = vec![];
-    if odds.worst_gold.is_none() {
-        risks.push("A partir de +7, cada falha tira 1 nível e não há tentativa certa.".into());
-    }
-    if let Some(band) = item.band() {
-        let until = band_full_until(band);
-        if model.level + 5 >= until {
-            risks.push(format!(
-                "O item perde força depois do nível {until} (o campeão está no {}).",
-                model.level
-            ));
-        }
-    }
-    if item.tier == "basic" {
-        risks.push("É um item básico: um épico ou lendário deve substituí-lo.".into());
-    }
     if !worthwhile {
         blockers.push("O ganho é pequeno demais para gastar agora.".into());
     }
@@ -517,7 +528,7 @@ fn refine_option(
             have,
         }),
         gain: Some(gain),
-        risks,
+        risks: vec![],
         blockers,
         order: None,
         gold_after: None,

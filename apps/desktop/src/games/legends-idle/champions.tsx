@@ -1,8 +1,9 @@
-import type { ChampionSummary, HuntView, Item } from "@idle-companion/game-contracts";
-import { ArrowLeft, Users } from "lucide-react";
+import type { ChampionSummary, HuntView, Item, Names, Outlook } from "@idle-companion/game-contracts";
+import { ArrowLeft, ArrowRightLeft, Pin, Users } from "lucide-react";
 import { useState } from "react";
 import { cell, Empty, Loaded, Note, Panel, Screen, Stats, Table } from "@/components/common";
 import { RecommendationList } from "@/components/recommendations";
+import { Picture } from "@/components/picture";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ago, compact, dateTime, duration, int } from "@/lib/format";
@@ -55,6 +56,43 @@ export function Champions() {
 
 const SHEET = ["maxHp", "ad", "ap", "armor", "mr", "attackSpeed", "critChance", "critDamage", "abilityHaste", "lethality", "armorPenPct", "lifeSteal", "omnivamp", "moveSpeed"];
 const SLOTS = 6;
+
+/** Which items deserve investment and which are only keeping the seat warm. */
+function Verdicts({ c }: { c: ChampionSummary }) {
+  const judged = c.worn.flatMap((item) => (c.outlooks[item.id] ? [{ item, outlook: c.outlooks[item.id]! }] : []));
+  const group = (lasts: boolean, title: string, icon: React.ReactNode) => {
+    const list = judged.filter((j) => j.outlook.lasts === lasts);
+    return list.length > 0 && (
+      <div>
+        <h3 className="mb-2 flex items-center gap-2 [&_svg]:size-4">{icon}{title}</h3>
+        <ul className="space-y-1.5">
+          {list.map(({ item, outlook }: { item: Item; outlook: Outlook }) => (
+            <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-4"><span className="truncate" title={itemLabel(item)}>{itemLabel(item)}</span><span className="text-[13px] text-mute">{outlook.reason}</span></li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+  return <div className="mt-6 space-y-5 border-t border-line pt-5">{group(true, "Vão ficar", <Pin className="text-good" />)}{group(false, "Vão ser trocados", <ArrowRightLeft className="text-mute" />)}</div>;
+}
+
+/** The next pieces of the build that can already drop. */
+function Chase({ c, names }: { c: ChampionSummary; names: Names }) {
+  if (c.chase.length === 0) return null;
+  return (
+    <Panel title="Próximos itens da build" className="p-0">
+      <ul>
+        {c.chase.map((t) => (
+          <li key={t.id} className="flex items-center gap-4 border-t border-line px-5 py-3.5 first:border-0">
+            <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-inset"><Picture src={`item/${t.id}`} size={48} /></span>
+            <span className="min-w-0 flex-1"><span className="block font-medium">{t.name}</span><span className="block text-[13px] text-mute">Cai em {t.zones.map((z) => zone(names, z)).join(", ")}</span></span>
+            {t.owned && <Badge>Você tem letra {t.owned.quality}</Badge>}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
 
 /** Six pieces of gear plus the boots, always in the same place, like the game's own doll. */
 function Doll({ worn }: { worn: Item[] }) {
@@ -112,9 +150,13 @@ function Detail({ id, back }: { id: string; back: () => void }) {
                 { label: "Próximo nível", value: c.hoursToLevel === null ? "—" : duration(c.hoursToLevel) },
               ]} />
               <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-                <Panel title="Equipados">
-                  {c.worn.length === 0 ? <p className="text-mute">Nenhum item lido.</p> : <Doll worn={c.worn} />}
-                </Panel>
+                <div className="space-y-6">
+                  <Panel title="Equipados" aside={c.gearOutdated ? <Badge tone="warn">Mudou no jogo</Badge> : c.gearSeenAt !== null && `Lidos ${ago(c.gearSeenAt, now)}`}>
+                    {c.gearOutdated && <div className="mb-5"><Note kind="warn">Os itens de {name} mudaram depois da última leitura. Abra a mochila no jogo (tecla I) para atualizar.</Note></div>}
+                    {c.worn.length === 0 ? <p className="text-mute">Nenhum item lido.</p> : <><Doll worn={c.worn} /><Verdicts c={c} /></>}
+                  </Panel>
+                  <Chase c={c} names={data.names} />
+                </div>
                 <Panel title="Atributos" aside={c.stats && `Lidos ${ago(c.statsSeenAt, now)}`}>
                   {c.stats ? (
                     <dl className="grid grid-cols-2 gap-x-8 gap-y-2.5">

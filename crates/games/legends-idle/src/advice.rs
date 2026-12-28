@@ -520,14 +520,7 @@ impl Advice<'_> {
                         item.name, option.from
                     ),
                 ),
-                CraftKind::Refine => (
-                    format!("Refine {} de {} até {}", item.name, option.from, option.to),
-                    format!(
-                        "No Ornn, aba Refinar, use Refinar até… {} com limite de {} de ouro.",
-                        option.to,
-                        thousands(option.worst_gold.unwrap_or(option.expected_gold))
-                    ),
-                ),
+                CraftKind::Refine => continue, // one card for all of them, below
                 CraftKind::Raise => (
                     format!("Suba {} para a {}", item.name, option.to),
                     format!(
@@ -561,7 +554,7 @@ impl Advice<'_> {
                     champion.map_or("o time", |c| self.catalog.champion_name(c)),
                 ),
                 (_, Some(gain)) => format!(
-                    "É o passo {order} do plano: cerca de {} para {} por {} de ouro em média.",
+                    "Cerca de {} para {} por {} de ouro em média.",
                     percent(gain),
                     champion.map_or("o campeão", |c| self.catalog.champion_name(c)),
                     thousands(option.expected_gold)
@@ -604,31 +597,113 @@ impl Advice<'_> {
             rec.sources = vec![self.source("/sistemas/craft", None)];
             out.push(rec);
         }
+        self.refine(out);
+        // An unread stock is asked for in `reading`.
         if let Some(why) = &self.craft.hold_reason
             && self.player.account.gold.is_some()
+            && self.craft.essence.is_some()
         {
-            let missing = self.craft.essence.is_none();
             let mut rec = self.base(
                 Category::Craft,
                 Priority::Low,
                 &["hold"],
                 None,
-                if missing {
-                    "Abra a mochila no jogo uma vez".into()
-                } else {
-                    "Guarde ouro e essências por enquanto".into()
-                },
+                "Guarde ouro e essências por enquanto".into(),
                 &["account"],
             );
             rec.reason = why.clone();
-            rec.steps = vec![Step::new(if missing {
-                "No jogo, aperte I. O app lê baú, essências, itens e talentos do time sozinho."
-            } else {
-                "Não refine agora. O plano é refeito quando o ouro ou os itens mudarem."
-            })];
+            rec.steps = vec![Step::new(
+                "Não gaste no Ornn agora. O app avisa quando cair um item que vale a pena.",
+            )];
             rec.sources = vec![self.source("/sistemas/craft", Some("refinar"))];
             out.push(rec);
         }
+    }
+
+    /// One card with the few items that deserve gold, and a plain "no" for the others.
+    fn refine(&self, out: &mut Vec<Recommendation>) {
+        let steps: Vec<_> = self
+            .craft
+            .options
+            .iter()
+            .filter(|o| o.kind == CraftKind::Refine && o.order.is_some())
+            .collect();
+        let Some(first) = steps.first() else { return };
+        let keys: Vec<String> = steps
+            .iter()
+            .map(|o| format!("{}{}", o.items[0].id, o.to))
+            .collect();
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let mut rec = self.base(
+            Category::Craft,
+            Priority::Medium,
+            &keys,
+            None,
+            match steps.len() {
+                1 => format!("Refine só {} até {}", first.items[0].name, first.to),
+                n => format!("Refine só estes {n} itens"),
+            },
+            &["inventory", "account"],
+        );
+        for option in &steps {
+            if let Some(id) = option.champion_id.as_ref()
+                && !rec.champion_ids.contains(id)
+            {
+                rec.champion_ids.push(id.clone());
+            }
+        }
+        let skipped = self.craft.passing.len();
+        rec.reason = format!(
+            "{} ficar com você por muito tempo.{}",
+            if steps.len() == 1 {
+                "É o que vai"
+            } else {
+                "São os que vão"
+            },
+            match skipped {
+                0 => String::new(),
+                1 => " No outro item do time, não gaste: ele vai ser trocado.".into(),
+                n => format!(" Nos outros {n} itens do time, não gaste: eles vão ser trocados."),
+            }
+        );
+        rec.steps = steps
+            .iter()
+            .map(|o| {
+                let who = o.champion_id.as_deref();
+                Step::new(format!(
+                    "{}{}: de {} até {}.",
+                    o.items[0].name,
+                    who.map_or(String::new(), |c| format!(
+                        ", de {}",
+                        self.catalog.champion_name(c)
+                    )),
+                    o.from,
+                    o.to
+                ))
+                .entity(&o.items[0].id)
+            })
+            .collect();
+        rec.costs.push(Cost {
+            resource_id: "gold".into(),
+            amount: steps.iter().map(|o| o.expected_gold).sum(),
+        });
+        let mut essence: std::collections::BTreeMap<&str, f64> = Default::default();
+        for need in steps.iter().filter_map(|o| o.essence.as_ref()) {
+            *essence.entry(&need.quality).or_default() += need.expected;
+        }
+        rec.costs
+            .extend(essence.into_iter().map(|(letter, amount)| Cost {
+                resource_id: format!("essence:{letter}"),
+                amount,
+            }));
+        let worst: f64 = steps.iter().filter_map(|o| o.worst_gold).sum();
+        rec.risks = vec![format!(
+            "No pior caso, gasta {} de ouro. Até +6 o item nunca perde nível.",
+            thousands(worst)
+        )];
+        rec.confidence = Confidence::Medium;
+        rec.sources = vec![self.source("/sistemas/craft", Some("refinar"))];
+        out.push(rec);
     }
 
     fn hunts(&self, out: &mut Vec<Recommendation>) {
@@ -836,7 +911,10 @@ impl Advice<'_> {
     }
 
     fn melt(&self, out: &mut Vec<Recommendation>) {
-        for (letter, goal) in &self.craft.goals {
+        for letter in QUALITIES.iter().rev() {
+            let have = self.craft.essence.as_ref().and_then(|e| e.get(*letter));
+            let have = have.copied().unwrap_or(0);
+            let missing = self.craft.goals.get(*letter).map_or(0, |g| g.missing());
             let list: Vec<&SortedItem> = self
                 .inventory
                 .iter()
@@ -854,7 +932,11 @@ impl Advice<'_> {
             let sale: f64 = list.iter().filter_map(|s| s.item.sell_value).sum();
             let mut rec = self.base(
                 Category::Craft,
-                Priority::High,
+                if missing > 0 {
+                    Priority::High
+                } else {
+                    Priority::Medium
+                },
                 &["melt", letter],
                 None,
                 format!(
@@ -869,16 +951,19 @@ impl Advice<'_> {
                 &["inventory", "materials"],
             );
             rec.reason = format!(
-                "Você tem {} e levar os itens do time até +6 pede cerca de {}. Vendidos, dariam só {} de ouro.",
-                goal.have,
-                goal.needed,
+                "Ninguém do time usa. {}Vendidos, dariam só {} de ouro.",
+                if missing > 0 {
+                    format!("Faltam {missing} para refinar os itens que vão ficar. ")
+                } else {
+                    String::new()
+                },
                 thousands(sale)
             );
             let spared: Vec<String> = self
                 .inventory
                 .iter()
                 .filter(|s| s.destination != Destination::Melt && s.item.tier != "legendary")
-                .filter(|s| s.item.quality == *letter && s.item.refine == 0)
+                .filter(|s| s.item.quality == **letter && s.item.refine == 0)
                 .filter(|s| !matches!(s.destination, Destination::Sell))
                 .filter(|s| crate::ornn::meltable(&s.item))
                 .map(|s| s.item.label())
@@ -893,8 +978,8 @@ impl Advice<'_> {
             rec.steps.extend(self.piles(&list, "Derreta"));
             rec.effects = vec![Effect {
                 metric: format!("Essências {letter}"),
-                before: Some(f64::from(goal.have)),
-                after: Some(f64::from(goal.have + total)),
+                before: Some(f64::from(have)),
+                after: Some(f64::from(have + total)),
                 unit: "".into(),
                 evidence: Evidence::Estimated,
             }];
@@ -931,7 +1016,7 @@ impl Advice<'_> {
             &["inventory"],
         );
         rec.reason = format!(
-            "{} que ninguém do time usa e que não rendem essência em falta, mais {} de venda.",
+            "{} que ninguém do time usa e que não valem derreter, mais {} de venda.",
             plural(gear, "equipamento", "equipamentos"),
             plural(selling.len() - gear, "pilha", "pilhas"),
         );

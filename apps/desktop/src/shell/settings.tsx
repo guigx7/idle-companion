@@ -41,6 +41,7 @@ export function Settings() {
         <Setting title="Aparência" text="Sistema acompanha o tema do computador.">
           <Segmented label="Tema" value={theme} onChange={setTheme} options={THEMES} />
         </Setting>
+        <Notifications />
         {current && <Priorities />}
         <Setting title="Perfis" text="Cada conta do jogo tem dados, histórico e recomendações separados.">
           {profiles.length === 0 ? <p className="text-mute">Nenhum perfil ainda. Conecte o jogo ou importe um arquivo em Conexão.</p> : (
@@ -105,6 +106,18 @@ function Priorities() {
           </li>
         ))}
       </ul>
+    </Setting>
+  );
+}
+
+const NOTIFICATIONS = "notifications";
+
+function Notifications() {
+  const value = useQuery({ queryKey: ["preference", NOTIFICATIONS], queryFn: () => api.ask({ command: "preference", key: NOTIFICATIONS }) });
+  const save = useRequest<"setPreference">();
+  return (
+    <Setting title="Avisos" text="Com a janela fechada, o app continua na barra de menu e avisa quando algo importante acontece: campeão parado, mochila cheia, item melhor.">
+      <Segmented label="Avisos" value={value.data ?? "on"} onChange={(v) => save.mutate({ command: "setPreference", key: NOTIFICATIONS, value: v })} options={[["on", "Ligados"], ["off", "Desligados"]]} />
     </Setting>
   );
 }

@@ -101,6 +101,20 @@ describe("app", () => {
     await waitFor(() => expect(backend.current.ask).toHaveBeenCalledWith(expect.objectContaining({ command: "setGoals", goals: expect.objectContaining({ reserves: { gold: 1500 } }) })));
   });
 
+  it("tells what stays, what leaves and when a reading is old", async () => {
+    const user = start();
+    expect(await screen.findByText("2 coisas valem a pena, da mais importante para a menos.")).toBeTruthy();
+    expect(screen.getByText("Últimas 24 horas")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Yone" }));
+    expect(await screen.findByText("Vão ser trocados")).toBeTruthy();
+    expect(screen.getByText(/um lendário toma o lugar dele/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Todos" }));
+    await user.click(await screen.findByRole("button", { name: "Yasuo" }));
+    expect(await screen.findByText("Mudou no jogo")).toBeTruthy();
+    await user.click(await nav("Ornn"));
+    expect(await screen.findByText("Não gaste nestes")).toBeTruthy();
+  });
+
   it("opens any screen from the keyboard", async () => {
     const user = start();
     await nav("Ornn");

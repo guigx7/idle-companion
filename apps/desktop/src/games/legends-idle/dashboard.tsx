@@ -1,13 +1,14 @@
-import type { ChampionSummary, Overview } from "@idle-companion/game-contracts";
+import type { ChampionSummary, Overview, TrackedRecommendation } from "@idle-companion/game-contracts";
 import { useState } from "react";
+import { type Mood, Robot } from "@/components/brand";
 import { Card, Loaded, Meter, Panel, Screen, Stats } from "@/components/common";
 import { Picture } from "@/components/picture";
 import { RecommendationList } from "@/components/recommendations";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { ago, compact, duration, int, UNKNOWN } from "@/lib/format";
-import { useGoals, useNow, useRecommendations } from "@/lib/queries";
+import { ago, compact, duration, int, LIVE_MS, UNKNOWN } from "@/lib/format";
+import { useGoals, useNow, useProfile, useRecommendations } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import { champion, useObjectives, useOverview, zone } from "./labels";
 import { LevelRing, Portrait, useArt, ZoneArt } from "./shared";
@@ -48,6 +49,16 @@ export function TeamCard({ c, data, onOpen }: { c: ChampionSummary; data: Overvi
   );
 }
 
+/** What the companion says: one sentence about the whole account. */
+function speak(items: TrackedRecommendation[] | undefined, idleFor: number, seen: string): { mood: Mood; text: string } {
+  if (idleFor > LIVE_MS) return { mood: "asleep", text: `Última leitura ${seen}. Abra a aba do jogo para eu conferir como está.` };
+  const open = (items ?? []).filter((t) => t.state === "open");
+  const urgent = open.filter((t) => t.recommendation.priority === "critical").length;
+  if (urgent > 0) return { mood: "alert", text: urgent === 1 ? "Tem uma coisa urgente. Comece por ela." : `Tem ${urgent} coisas urgentes. Comece por elas.` };
+  if (open.length === 0) return { mood: "calm", text: "Tudo em ordem. Eu aviso quando algo mudar." };
+  return { mood: "busy", text: open.length === 1 ? "Só uma coisa vale a pena agora." : `${open.length} coisas valem a pena, da mais importante para a menos.` };
+}
+
 const coin = (src: string) => <Picture src={src} size={20} className="[image-rendering:auto]" />;
 
 export function Dashboard() {
@@ -58,6 +69,7 @@ export function Dashboard() {
   const { goals, update } = useGoals();
   const go = useUi((s) => s.go);
   const now = useNow();
+  const profile = useProfile();
   const [filter, setFilter] = useState("");
   return (
     <Loaded query={overview}>
@@ -67,8 +79,10 @@ export function Dashboard() {
         const free = Math.max(0, (account.openSlots ?? 0) - team.length);
         const items = (recommendations.data ?? []).filter((t) => !filter || t.recommendation.championIds.includes(filter));
         const missions = data.missions.filter((m) => !m.mission.claimed).sort((a, b) => b.mission.progress / b.mission.target - a.mission.progress / a.mission.target);
+        const demo = profile?.isDemo;
+        const { mood, text } = speak(recommendations.data, profile && !demo ? now - profile.lastSeenAt : 0, ago(profile?.lastSeenAt, now));
         return (
-          <Screen title="O que fazer agora"
+          <Screen title="O que fazer agora" lead={text} figure={<Robot mood={mood} />}
             actions={
               <>
                 <Select label="Objetivo" prefix="Objetivo" className="w-64" value={goals?.objective || "balanced"} options={objectives} onChange={(objective) => update({ objective })} />
@@ -99,6 +113,19 @@ export function Dashboard() {
                 {team.map((c) => <TeamCard key={c.id} c={c} data={data} onOpen={() => go("champions", c.id)} />)}
                 {free > 0 && (
                   <div className="rounded-xl border border-dashed border-line-strong px-5 py-4 text-soft">{free === 1 ? "1 vaga livre no time" : `${free} vagas livres no time`}</div>
+                )}
+                {data.day.length > 0 && (
+                  <Panel title="Últimas 24 horas">
+                    <ul className="space-y-3">
+                      {data.day.map((d) => (
+                        <li key={d.championId} className="flex items-center gap-3">
+                          <Portrait id={d.championId} size={30} />
+                          <span className="min-w-0 flex-1"><span className="block truncate font-medium">{champion(data.names, d.championId)}</span><span className="block text-[13px] text-mute">{duration(d.hours)} de caçada</span></span>
+                          <span className="text-right"><span className="block font-medium">{compact(d.xp)} XP</span>{d.levels > 0 && <span className="block text-[13px] text-good">+{d.levels} {d.levels === 1 ? "nível" : "níveis"}</span>}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Panel>
                 )}
                 {missions.length > 0 && (
                   <Panel title="Missões" aside={team[0]?.seenAt && `Lido ${ago(team[0].seenAt, now)}`}>

@@ -33,3 +33,6 @@ export const dateTime = (at: number) =>
   new Date(at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export const search = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Data younger than this means the game is open right now. */
+export const LIVE_MS = 60_000;

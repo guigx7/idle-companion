@@ -29,9 +29,10 @@ const game = (id: string, name: string, capabilities: Game["capabilities"]): Gam
 });
 
 const overview: Overview = {
-  names, potions: 12, knowledgeReady: true, missions: [], account: { gold: 5000, bagUsed: 3, bagSize: 60, openSlots: 2 },
+  names, potions: 12, knowledgeReady: true, missions: [], day: [{ championId: "yone", hours: 5, xp: 1200, levels: 2 }], account: { gold: 5000, bagUsed: 3, bagSize: 60, openSlots: 2 },
   champions: (["yone", "yasuo"] as const).map((id, i) => ({
-    id, level: 18 - i, power: 10, freePoints: 2, stats: null, tree: null, worn: i ? [] : [sword], rate: null, hoursToLevel: null, statsSeenAt: null, seenAt: now,
+    id, level: 18 - i, power: 10, freePoints: 2, stats: null, tree: null, worn: i ? [] : [sword], rate: null, hoursToLevel: null, statsSeenAt: null, seenAt: now, gearSeenAt: now, gearOutdated: i === 1, chase: [],
+    outlooks: i ? {} : { sword: { lasts: false, reason: "Item básico: um lendário toma o lugar dele.", refineTo: 0 } },
     team: { championId: id, slot: i + 1, level: 18, xp: 1, xpToLevel: 10, hp: 5, maxHp: 10, zoneId: "mid", lastZone: null, hunting: i === 0, focused: i === 0, deadUntil: 0, restUntil: null, ended: null, bagFull: false, treePending: false },
   })),
 };
@@ -59,7 +60,7 @@ const build: BuildView = {
     blocked: [{ nodeId: "x2", name: "Fúria", blocker: { type: "gate", need: 6, have: 2 } }],
   },
 };
-const ornn: OrnnView = { names, plan: { gold: 5000, reserved: 0, spendable: 5000, essence: null, goals: {}, options: [], holdReason: "Informe suas essências." } };
+const ornn: OrnnView = { names, plan: { gold: 5000, reserved: 0, spendable: 5000, essence: null, goals: {}, options: [], passing: [{ championId: "yone", item: sword, reason: "Item básico." }], holdReason: "Informe suas essências." } };
 const hunts: HuntView = {
   names,
   sessions: [0, 1].map((i) => ({ hours: 1, xpPerHour: 1200, goldPerHour: 300, killsPerHour: 50, session: { actorId: "yone", placeId: "mid", startedAt: now - (i + 1) * 3_600_000, lastAt: now, metrics: { xp: 1200 }, context: {}, source: "live" } })),

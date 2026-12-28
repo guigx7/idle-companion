@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { BookOpen, CircleAlert, Hammer, Map, Package, Plug, Search, Settings as Cog, Shield, Users, X, Zap, type LucideIcon } from "lucide-react";
 import { type ComponentType, Suspense, useEffect, useState } from "react";
-import { Mark } from "@/components/brand";
+import { Mark, Robot } from "@/components/brand";
 import { Empty, Loading } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { GAME_SCREENS, MODULES, type NavEntry } from "@/games/registry";
 import { api, errorText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { ago } from "@/lib/format";
+import { ago, LIVE_MS } from "@/lib/format";
 import { useAction, useGames, useKnowledge, useNow, useProfile, useProfiles } from "@/lib/queries";
 import { useUi } from "@/lib/store";
 import { Connection } from "./connection";
@@ -28,7 +28,6 @@ const SHELL: Record<string, ComponentType> = { connection: Connection, knowledge
 const SHELL_NAV: NavEntry[] = [
   { id: "knowledge", label: "Conhecimento", needs: "wiki" }, { id: "connection", label: "Conexão" }, { id: "settings", label: "Configurações" },
 ];
-const LIVE_MS = 60_000;
 const OLD_KNOWLEDGE_MS = 14 * 86_400_000;
 /** The macOS window has no title bar of its own: leave room for its three buttons. */
 const MAC = isTauri() && navigator.userAgent.includes("Mac");
@@ -107,7 +106,7 @@ function Sidebar({ game, games, nav }: { game: Game; games: Game[]; nav: NavEntr
   return (
     <nav aria-label="Principal" className="flex flex-col border-r border-line bg-base px-3 pb-3">
       <div data-tauri-drag-region className={cn("flex shrink-0 items-end gap-2 px-2.5 pb-4", MAC ? "h-24" : "h-16")}>
-        <Mark className="pointer-events-none size-5" />
+        <Mark className="pointer-events-none size-6" />
         <span className="pointer-events-none text-[15px] font-semibold tracking-[-0.03em]">Idle Companion</span>
       </div>
       <Select label="Jogo" className="mb-4 w-full" value={game.descriptor.id} onChange={selectGame} options={games.map((g) => [g.descriptor.id, g.descriptor.name] as const)} />
@@ -153,7 +152,7 @@ function Welcome({ game }: { game: Game }) {
       <div aria-hidden className="mesh absolute -inset-x-20 top-0 h-[70%]" />
       <div aria-hidden className="absolute inset-0 bg-linear-to-b from-transparent via-base/70 via-40% to-base to-75%" />
       <div className="relative">
-        <Mark className="mx-auto mb-8 size-14" />
+        <Robot scale={5} className="mx-auto mb-8" />
         <h1 className="mx-auto max-w-[16ch] text-[56px] leading-[56px] tracking-[-0.055em]">Saiba o que fazer agora em {game.descriptor.name}</h1>
         <p className="mx-auto mt-5 max-w-[52ch] text-[17px] leading-7 text-soft">
           O app lê o que o jogo já mostra no seu navegador e diz o que equipar, onde gastar pontos e onde caçar. Quem joga é você: ele nunca clica nem envia nada.

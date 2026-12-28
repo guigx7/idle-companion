@@ -19,6 +19,10 @@ const DAY_MS: Millis = 86_400_000;
 const PICTURE_RETRY_MS: Millis = 600_000;
 /// Preference with the number of days hunts are kept. Absent or `0` keeps everything.
 const RETENTION_KEY: &str = "sessionRetentionDays";
+/// Preference that silences system notifications when `off`.
+const NOTIFICATIONS_KEY: &str = "notifications";
+/// A profile the game stopped updating has nothing new to announce.
+const ACTIVE_MS: Millis = 10 * 60_000;
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(
@@ -237,6 +241,34 @@ impl Service {
     /// Changes whenever another process (the browser bridge) stores something.
     pub fn data_version(&self) -> Result<i64> {
         Ok(lock(&self.storage).data_version()?)
+    }
+
+    /// Open advice of the profile being played, most important first. `None` when nobody plays.
+    pub fn current_advice(&self) -> Result<Option<Vec<Recommendation>>> {
+        let since = now_ms() - ACTIVE_MS;
+        let profiles = lock(&self.storage).profiles()?;
+        let playing = profiles
+            .into_iter()
+            .filter(|p| !p.is_demo && p.last_seen_at >= since)
+            .max_by_key(|p| p.last_seen_at);
+        let Some(profile) = playing else {
+            return Ok(None);
+        };
+        let (plugin, context) = self.context(&profile.id)?;
+        let fresh = idle_advisor::evaluate(plugin.as_ref(), &context)?;
+        let tracked = lock(&self.storage).sync_recommendations(&profile.id, &fresh)?;
+        Ok(Some(
+            tracked
+                .into_iter()
+                .filter(|t| t.state == RecommendationState::Open)
+                .map(|t| t.recommendation)
+                .collect(),
+        ))
+    }
+
+    pub fn notifies(&self) -> bool {
+        let choice = lock(&self.storage).preference(NOTIFICATIONS_KEY);
+        choice.is_ok_and(|v| v.as_deref() != Some("off"))
     }
 
     pub fn log(&self, level: &str, scope: &str, message: &str) {

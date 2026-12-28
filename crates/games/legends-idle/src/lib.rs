@@ -9,6 +9,7 @@ mod hunt;
 mod inventory;
 mod model;
 mod ornn;
+mod outlook;
 mod pace;
 mod state;
 mod talents;
@@ -194,7 +195,7 @@ impl GamePlugin for LegendsIdle {
                     .iter()
                     .map(|m| hunt::plan(context, &catalog, &player, &m.champion_id))
                     .collect();
-                json(&views::overview(&catalog, &player, &hunts))
+                json(&views::overview(context, &catalog, &player, &hunts))
             }
             "inventory" => json(&InventoryView {
                 names: names(),

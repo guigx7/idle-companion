@@ -5,9 +5,10 @@ use crate::catalog::*;
 use crate::gear::GearPlan;
 use crate::hunt::{HuntPlan, ObservedRate, ZoneFit};
 use crate::model::{ChampionModel, Modifiers, Target};
+use crate::outlook::Outlook;
 use crate::state::*;
 use crate::talents::TalentPlan;
-use idle_core::{ActivitySession, Millis};
+use idle_core::{ActivitySession, AdvisorContext, Millis};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -56,6 +57,14 @@ pub struct ChampionSummary {
     #[ts(type = "number | null")]
     pub stats_seen_at: Option<Millis>,
     #[ts(type = "number | null")]
+    pub gear_seen_at: Option<Millis>,
+    /// The game changed this champion's items after they were last read.
+    pub gear_outdated: bool,
+    /// By item instance: does it stay, or is it on its way out?
+    pub outlooks: BTreeMap<String, Outlook>,
+    /// Items of the champion's build that drop where it can hunt and are still missing.
+    pub chase: Vec<TargetItem>,
+    #[ts(type = "number | null")]
     pub seen_at: Option<Millis>,
 }
 
@@ -65,6 +74,50 @@ pub struct ChampionSummary {
 pub struct MissionView {
     pub label: String,
     pub mission: Mission,
+}
+
+/// What a champion earned in the last 24 hours, as far as the app saw.
+#[derive(Debug, Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DayTotal {
+    pub champion_id: String,
+    pub hours: f64,
+    pub xp: f64,
+    pub levels: u32,
+}
+
+const DAY_MS: Millis = 86_400_000;
+
+fn last_day(player: &Player, sessions: &[ActivitySession], now: Millis) -> Vec<DayTotal> {
+    let from = now - DAY_MS;
+    player
+        .team
+        .iter()
+        .filter_map(|member| {
+            let mut total = DayTotal {
+                champion_id: member.champion_id.clone(),
+                ..Default::default()
+            };
+            let mut lowest = member.level;
+            let mine = crate::pace::without_overlap(sessions)
+                .filter(|s| s.actor_id == member.champion_id && s.last_at > from);
+            for s in mine {
+                // A hunt that started before counts only for the part inside the window.
+                let inside = (s.last_at - s.started_at.max(from)) as f64;
+                let share = inside / (s.last_at - s.started_at).max(1) as f64;
+                total.hours += s.hours() * share;
+                total.xp += s.metrics.get("xp").copied().unwrap_or(0.0) * share;
+                let level = s.context.get("level").and_then(|l| l.as_u64());
+                // The level is only known at the end of a hunt that crossed the limit.
+                if let Some(level) = level.filter(|_| s.started_at >= from) {
+                    lowest = lowest.min(level as u32);
+                }
+            }
+            total.levels = member.level - lowest;
+            (total.hours > 0.0).then_some(total)
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -77,10 +130,16 @@ pub struct Overview {
     pub potions: Option<u32>,
     pub champions: Vec<ChampionSummary>,
     pub missions: Vec<MissionView>,
+    pub day: Vec<DayTotal>,
     pub knowledge_ready: bool,
 }
 
-pub fn overview(catalog: &Catalog, player: &Player, hunts: &[HuntPlan]) -> Overview {
+pub fn overview(
+    context: &AdvisorContext,
+    catalog: &Catalog,
+    player: &Player,
+    hunts: &[HuntPlan],
+) -> Overview {
     let mut ids: Vec<String> = player.team.iter().map(|m| m.champion_id.clone()).collect();
     let mut rest: Vec<String> = player
         .roster
@@ -98,8 +157,21 @@ pub fn overview(catalog: &Catalog, player: &Player, hunts: &[HuntPlan]) -> Overv
             let state = player.champions.get(&id);
             let team = player.team.iter().find(|m| m.champion_id == id).cloned();
             let hunt = hunts.iter().find(|h| h.champion_id == id);
+            let outlooks = player.worn(&id).filter_map(|item| {
+                let outlook = crate::outlook::of(catalog, player, &id, item)?;
+                Some((item.id.clone(), outlook))
+            });
+            let chase = if team.is_some() {
+                chase(catalog, player, &id)
+            } else {
+                vec![]
+            };
             ChampionSummary {
                 level: player.level(&id),
+                outlooks: outlooks.collect(),
+                chase,
+                gear_outdated: player.outdated.contains(&id),
+                gear_seen_at: player.seen.get(&format!("worn:{id}")).copied(),
                 power: player
                     .roster
                     .get(&id)
@@ -137,6 +209,7 @@ pub fn overview(catalog: &Catalog, player: &Player, hunts: &[HuntPlan]) -> Overv
                 mission: m.clone(),
             })
             .collect(),
+        day: last_day(player, &context.sessions, context.now),
         knowledge_ready: catalog.rules.is_some(),
     }
 }
@@ -218,6 +291,20 @@ pub fn target_items(
             }
         })
         .collect()
+}
+
+/// Missing pieces of the build that already drop in open zones. A copy of letter A or better, or
+/// one already worn, counts as found.
+fn chase(catalog: &Catalog, player: &Player, champion: &str) -> Vec<TargetItem> {
+    let mut wanted: Vec<String> = vec![];
+    for id in crate::inventory::path_items(catalog, player, champion) {
+        if !wanted.iter().any(|w| w == id) {
+            wanted.push(id.to_owned());
+        }
+    }
+    let mut out = target_items(catalog, player, champion, &wanted);
+    out.retain(|t| !t.zones.is_empty() && t.owned.as_ref().is_none_or(|i| i.quality_index() < 3));
+    out
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

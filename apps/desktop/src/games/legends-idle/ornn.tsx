@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { change, compact, dec, int, pct } from "@/lib/format";
 import { useGoals, useView } from "@/lib/queries";
-import { champion } from "./labels";
-import { ItemLine, ItemTile, Quality } from "./shared";
+import { champion, itemLabel } from "./labels";
+import { ItemLine, ItemTile, ItemTip, Quality } from "./shared";
 
 const KIND: Record<CraftKind, string> = { merge: "Juntar", refine: "Refinar", raise: "Subir de faixa" };
 const ESSENCES = ["C", "B", "A", "S", "SS"];
@@ -24,7 +24,7 @@ export function Ornn() {
         const steps = plan.options.filter((o) => o.order !== null).sort((a, b) => a.order! - b.order!);
         const others = plan.options.filter((o) => o.order === null);
         return (
-          <Screen title="Ornn" lead="Só entra na sequência o que cabe no orçamento mesmo se tudo der errado.">
+          <Screen title="Ornn" lead="Só vale gastar no que vai ficar com você. A sequência cabe no orçamento mesmo se tudo der errado.">
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
               <div className="space-y-4">
                 {plan.holdReason && <Card className="flex items-center gap-4 p-5"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-inset"><Hammer className="size-4.5 text-soft" /></span><p className="text-[15px] leading-6">{plan.holdReason}</p></Card>}
@@ -49,6 +49,15 @@ export function Ornn() {
                     {o.risks.length > 0 && <div className="mt-4 space-y-1">{o.risks.map((r) => <Note key={r} kind="warn">{r}</Note>)}</div>}
                   </Card>
                 ))}
+                {plan.passing.length > 0 && (
+                  <Panel title="Não gaste nestes" aside="Vão ser trocados">
+                    <ul className="flex flex-wrap gap-4">
+                      {plan.passing.map(({ item, championId, reason }) => (
+                        <li key={item.id}><ItemTip item={item} note={`${champion(names, championId)}. ${reason}`}><button type="button" aria-label={`${itemLabel(item)}, de ${champion(names, championId)}. ${reason}`} className="block rounded-lg"><ItemTile item={item} /></button></ItemTip></li>
+                      ))}
+                    </ul>
+                  </Panel>
+                )}
                 {others.length > 0 && <Options options={all ? others : others.slice(0, SHOWN)} names={names} />}
                 {others.length > SHOWN && !all && <Button onClick={() => setAll(true)}>Mostrar todas ({others.length})</Button>}
                 {steps.length + others.length === 0 && <Empty title="Nada a avaliar no Ornn" icon={<Hammer />} />}
@@ -64,7 +73,7 @@ export function Ornn() {
                 <Panel title="Essências" aside={plan.essence ? undefined : <Badge tone="warn">Falta ler</Badge>}>
                   {plan.essence ? (
                     <ul className="flex justify-between">
-                      {ESSENCES.map((l) => <li key={l} className="text-center"><Quality letter={l} /><span className="mt-1 block text-[16px] font-semibold">{int(plan.essence![l] ?? 0)}</span>{plan.goals[l] && <span className="block text-[13px] text-mute" title="Para levar os itens do time até +6">meta {int(plan.goals[l].needed)}</span>}</li>)}
+                      {ESSENCES.map((l) => <li key={l} className="text-center"><Quality letter={l} /><span className="mt-1 block text-[16px] font-semibold">{int(plan.essence![l] ?? 0)}</span>{plan.goals[l] && <span className="block text-[13px] text-mute" title="Para refinar os itens que vão ficar">meta {int(plan.goals[l].needed)}</span>}</li>)}
                     </ul>
                   ) : <p className="text-soft">Abra a mochila no jogo (tecla I). O app lê tudo sozinho.</p>}
                 </Panel>

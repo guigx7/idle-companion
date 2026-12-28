@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod companion;
 
 use bridge::BridgeStatus;
 use game_legends_idle::LegendsIdle;
@@ -9,13 +10,16 @@ use idle_service::{Request, Service};
 use idle_storage::Storage;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 type App<'a> = State<'a, Arc<Service>>;
 
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
+/// Advice for the menu bar and notifications needs no more than this.
+const ADVICE_INTERVAL: Duration = Duration::from_secs(10);
+const IDLE_INTERVAL: Duration = Duration::from_secs(120);
 
 #[tauri::command(async)]
 fn request(service: App, request: Request) -> Result<Value, String> {
@@ -109,12 +113,23 @@ fn open_site(app: AppHandle, service: App, url: String) -> Result<(), String> {
 fn watch(app: AppHandle, service: Arc<Service>) {
     std::thread::spawn(move || {
         let mut last = service.data_version().ok();
+        let mut herald = companion::Herald::default();
+        companion::update(&app, &service, &mut herald);
+        let mut checked = Instant::now();
+        let mut pending = false;
         loop {
             std::thread::sleep(WATCH_INTERVAL);
             let version = service.data_version().ok();
             if version != last {
                 last = version;
                 let _ = app.emit("data-changed", ());
+                pending = true;
+            }
+            // The clock matters too: an old reading means the game was closed.
+            let since = checked.elapsed();
+            if pending && since >= ADVICE_INTERVAL || since >= IDLE_INTERVAL {
+                companion::update(&app, &service, &mut herald);
+                (pending, checked) = (false, Instant::now());
             }
         }
     });
@@ -129,12 +144,10 @@ async fn picture(service: &Service, path: &str) -> Option<Vec<u8>> {
 fn main() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            companion::show_window(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         // `picture://localhost/<game>/<kind>/<name>`: read-only, PNG only, resolved by the service.
         .register_asynchronous_uri_scheme_protocol("picture", |context, request, responder| {
             let service = context.app_handle().state::<Arc<Service>>().inner().clone();
@@ -155,6 +168,13 @@ fn main() {
                 let _ = webview.window().show();
             }
         })
+        // Closing the window keeps the companion in the menu bar; "Sair" really quits.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let path = idle_storage::default_database_path().ok_or("no data directory")?;
             let mut registry = GameRegistry::default();
@@ -162,6 +182,7 @@ fn main() {
             let service = Arc::new(Service::new(registry, Storage::open(&path)?));
             service.prune()?;
             app.manage(service.clone());
+            companion::install(app.handle())?;
             watch(app.handle().clone(), service);
             bridge::refresh_extension(app.handle());
             Ok(())
@@ -176,9 +197,17 @@ fn main() {
             save_export,
             open_site
         ])
-        .run(tauri::generate_context!());
-    if let Err(error) = result {
-        eprintln!("idle-companion: {error}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                companion::show_window(_app);
+            }
+        }),
+        Err(error) => {
+            eprintln!("idle-companion: {error}");
+            std::process::exit(1);
+        }
     }
 }

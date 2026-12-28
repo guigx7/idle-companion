@@ -34,6 +34,9 @@ pub struct SortedItem {
     pub essence: Option<(String, u32)>,
 }
 
+/// Letters below this one never refine anything worth keeping, so their essence is not saved.
+const MELTED_FROM: usize = 3;
+
 /// Items a proposed set counts on: they must not be consumed. A merge never leaves the player
 /// without a copy (a failure keeps two), so wanted copies may take part in one.
 pub fn reserved(gear: &[GearPlan]) -> BTreeSet<String> {
@@ -90,7 +93,16 @@ fn worth_keeping(
     if targets.contains(item.item_id.as_str()) {
         return Some("Faz parte de uma build que você segue.".into());
     }
-    if item.tier != "legendary" || definition.special.is_empty() {
+    if item.tier != "legendary" {
+        return None;
+    }
+    if item.quality_index() > MELTED_FROM {
+        return Some(format!(
+            "Letra {} é rara: veja quanto vale no Mercado antes de se desfazer.",
+            item.quality
+        ));
+    }
+    if definition.special.is_empty() {
         return None;
     }
     // The effect of a legendary is real but not computed. It is worth a look when the attributes
@@ -115,27 +127,24 @@ fn worth_keeping(
     ))
 }
 
-fn target_items<'a>(catalog: &'a Catalog, player: &Player, gear: &[GearPlan]) -> BTreeSet<&'a str> {
-    let mut out = BTreeSet::new();
-    for plan in gear {
-        let Some(tree) = catalog.trees.get(&plan.champion_id) else {
-            continue;
-        };
-        let ranks = player
-            .champions
-            .get(&plan.champion_id)
-            .and_then(|c| c.tree.as_ref())
-            .map(|t| t.ranks.clone())
-            .unwrap_or_default();
-        let invested = |p: usize| crate::talents::path_points(tree, &ranks, p);
-        let top = (0..tree.paths.len()).map(invested).max().unwrap_or(0);
-        for (index, path) in tree.paths.iter().enumerate() {
-            if invested(index) == top {
-                out.extend(path.items.iter().map(String::as_str));
-            }
-        }
-    }
-    out
+/// Set the wiki lists for the talent path the champion follows. Every path when tied.
+pub fn path_items<'a>(catalog: &'a Catalog, player: &Player, champion: &str) -> Vec<&'a str> {
+    let Some(tree) = catalog.trees.get(champion) else {
+        return vec![];
+    };
+    let ranks = player
+        .champions
+        .get(champion)
+        .and_then(|c| c.tree.as_ref())
+        .map(|t| t.ranks.clone())
+        .unwrap_or_default();
+    let invested = |p: usize| crate::talents::path_points(tree, &ranks, p);
+    let top = (0..tree.paths.len()).map(invested).max().unwrap_or(0);
+    let followed = tree.paths.iter().enumerate();
+    followed
+        .filter(|(index, _)| invested(*index) == top)
+        .flat_map(|(_, path)| path.items.iter().map(String::as_str))
+        .collect()
 }
 
 pub fn sort(
@@ -163,7 +172,10 @@ pub fn sort(
             o.items.iter().map(move |i| (i.id.as_str(), why))
         })
         .collect();
-    let targets = target_items(catalog, player, gear);
+    let targets: BTreeSet<&str> = gear
+        .iter()
+        .flat_map(|g| path_items(catalog, player, &g.champion_id))
+        .collect();
     let melted = |item: &Item| {
         let letter = QUALITIES[essence_quality(item.quality_index())];
         Some((letter.to_owned(), melt_yield(&item.tier, item.refine)?))
@@ -209,40 +221,38 @@ pub fn sort(
         });
     }
 
-    // Cheapest gold per essence melts first, and only until the team's need is covered.
-    let price = |i: &Item| {
-        let yields = melt_yield(&i.tier, i.refine).unwrap_or(1);
-        i.sell_value.unwrap_or(0.0) / f64::from(yields)
+    // Better letters come first, so the list starts with what matters.
+    spare.sort_by(|a, b| (b.quality_index().cmp(&a.quality_index())).then_with(|| a.id.cmp(&b.id)));
+    // One essence pays for one attempt: it is worth at least the gold of the attempt.
+    let attempt = |letter: usize| {
+        let rules = catalog.rules.as_ref();
+        rules.and_then(|r| r.refine_gold.get(letter).copied())
     };
-    spare.sort_by(|a, b| price(a).total_cmp(&price(b)).then_with(|| a.id.cmp(&b.id)));
-    let mut missing: BTreeMap<&str, u32> = craft
-        .goals
-        .iter()
-        .map(|(letter, goal)| (letter.as_str(), goal.missing()))
-        .collect();
     for item in spare {
         let essence = melted(item).filter(|_| meltable(item));
-        let wanted = essence
-            .as_ref()
-            .and_then(|(letter, _)| missing.get_mut(letter.as_str()))
-            .filter(|left| **left > 0);
-        let (destination, mut reason) = match (wanted, &essence) {
-            (Some(left), Some((letter, amount))) => {
-                *left = left.saturating_sub(*amount);
-                (
-                    Destination::Melt,
-                    format!("Ninguém do time usa, e falta essência {letter} para refinar."),
-                )
-            }
-            (_, Some((letter, _))) if craft.goals.get(letter).is_some_and(|g| g.missing() > 0) => (
-                Destination::Sell,
-                format!("Ninguém do time usa, e o que vai derreter já cobre a essência {letter}."),
+        let quality = item.quality_index();
+        let melting = quality >= MELTED_FROM
+            && essence.as_ref().is_some_and(|(_, amount)| {
+                let sale = item.sell_value.unwrap_or(0.0) / f64::from(*amount);
+                attempt(quality).is_none_or(|gold| sale <= gold)
+            });
+        let (destination, mut reason) = match &essence {
+            Some((letter, _)) if melting => (
+                Destination::Melt,
+                format!("Ninguém do time usa. A essência {letter} vale mais que o ouro da venda."),
             ),
-            (_, Some((letter, _))) => (
+            Some(_) if quality < MELTED_FROM => (
                 Destination::Sell,
-                format!("Ninguém do time usa, e a essência {letter} não faz falta."),
+                format!(
+                    "Ninguém do time usa, e letra {} não vale refino.",
+                    item.quality
+                ),
             ),
-            _ => (
+            Some(_) => (
+                Destination::Sell,
+                "Ninguém do time usa, e a venda rende mais que a essência.".into(),
+            ),
+            None => (
                 Destination::Sell,
                 "Ninguém do time usa, e o Ornn não derrete este item.".into(),
             ),

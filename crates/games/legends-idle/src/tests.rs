@@ -391,7 +391,7 @@ fn craft_never_uses_reserved_or_protected_items_nor_exceeds_the_budget() {
         .iter()
         .filter(|o| o.kind == crate::ornn::CraftKind::Refine)
         .count();
-    assert!(refining > 0);
+    assert!(refining + plan.passing.len() > 0);
 }
 
 #[test]
@@ -1047,30 +1047,51 @@ fn destination_of(analysis: &crate::Analysis, id: &str) -> (crate::inventory::De
 }
 
 #[test]
-fn spare_items_melt_only_while_the_letter_is_missing() {
+fn spare_items_melt_from_a_up_unless_the_sale_pays_more() {
     use crate::inventory::Destination::{Melt, Sell};
     let spares = [
         ("a1", "giants-belt", "A", "epic"),
-        ("a2", "negatron-cloak", "A", "epic"),
         ("b1", "giants-belt", "B", "epic"),
+        ("rich", "negatron-cloak", "A", "epic"),
     ];
-    let (catalog, player, ctx) = with_spares(json!({}), &spares);
-    let short = analyse(&ctx, &catalog, &player);
-    assert!(short.craft.goals["A"].missing() > 0);
-    assert_eq!(destination_of(&short, "a1").0, Melt);
-    assert_eq!(destination_of(&short, "a2").0, Melt);
-    assert_eq!(destination_of(&short, "b1").0, Sell, "nobody wears a B");
+    let (catalog, mut player, ctx) = with_spares(json!({}), &spares);
+    // An epic gives two essences; an attempt with an A costs 10,000 gold.
+    for item in player.items.iter_mut().filter(|i| i.id == "rich") {
+        item.sell_value = Some(20_002.0);
+    }
+    let analysis = analyse(&ctx, &catalog, &player);
+    assert_eq!(destination_of(&analysis, "a1").0, Melt);
+    assert_eq!(destination_of(&analysis, "b1").0, Sell);
+    assert_eq!(destination_of(&analysis, "rich").0, Sell);
+}
 
-    let (catalog, player, ctx) = with_spares(json!({ "A": 9000 }), &spares);
-    let rich = analyse(&ctx, &catalog, &player);
-    assert_eq!(destination_of(&rich, "a1").0, Sell);
-
-    // One essence short: a single item is enough.
-    let needed = short.craft.goals["A"].needed;
-    let (catalog, player, ctx) = with_spares(json!({ "A": needed - 1 }), &spares);
-    let almost = analyse(&ctx, &catalog, &player);
-    let melting = almost.inventory.iter().filter(|s| s.destination == Melt);
-    assert_eq!(melting.count(), 1);
+#[test]
+fn only_gear_that_stays_is_refined_and_in_a_single_card() {
+    use crate::ornn::CraftKind::Refine;
+    let (catalog, mut player, ctx) = with_spares(json!({ "A": 9000 }), &[]);
+    let ids: Vec<String> = player.worn("yone").map(|i| i.id.clone()).collect();
+    for item in player.items.iter_mut().filter(|i| ids[..2].contains(&i.id)) {
+        item.tier = "legendary".into();
+        item.item_id = format!("infinity-edge-{}", item.id);
+        item.band_born = Some(50);
+        item.stats = Stats::from([("ad".into(), 80.0)]);
+    }
+    for item in player.items.iter_mut().filter(|i| i.id == ids[1]) {
+        item.quality = "B".into();
+    }
+    let analysis = analyse(&ctx, &catalog, &player);
+    let refining: Vec<_> = analysis
+        .craft
+        .options
+        .iter()
+        .filter(|o| o.kind == Refine)
+        .collect();
+    assert_eq!(refining.len(), 1);
+    assert_eq!(
+        (refining[0].items[0].id.as_str(), refining[0].to.as_str()),
+        (ids[0].as_str(), "+4")
+    );
+    assert!(analysis.craft.passing.iter().any(|p| p.item.id == ids[1]));
 }
 
 #[test]
