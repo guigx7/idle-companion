@@ -3,4 +3,4 @@
 /**
  * What a champion earned in the last 24 hours, as far as the app saw.
  */
-export type DayTotal = { championId: string, hours: number, xp: number, levels: number, };
+export type DayTotal = { championId: string, hours: number, xp: number, };

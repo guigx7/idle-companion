@@ -21,8 +21,9 @@ Paths are relative to the wiki. Exact rules have unit tests against published ex
 - **Gear threshold**: 3 %, the same the game uses for its own suggestions. Replacing an item whose effect is not computed: 10 %. Zone change: 10 %, and only between zones measured for at least 15 minutes near the same level (or estimated from one that was).
 - **Spare items**: kept only for a stated reason (locked, better at a later level, raises a better copy, wanted build, uncomputed legendary effect that fits). The rest is merged, melted or sold.
   - *Merge*: only when the next letter would improve someone, and when `chance × gain ÷ copies consumed` beats melting the copies.
-  - *Melt*: cheapest gold per essence first, until the expected attempts to take the team's non-basic gear to +6 are covered (best gain per gold first, within the budget).
+  - *Melt*: letter A or better, unless the sale pays more per essence than the gold of one attempt.
   - *Sell*: everything else. Player market prices are unknown.
+- **What stays** (`outlook.rs`): letter A or better, legendary or boots, and at full strength for 25 more levels (S and above can have the band raised, so age does not count). Boots must be the pair the build asks for. Only these are refined: an A while attempts succeed at least 2 in 3 times (+4), an S up to +6.
 - **Better copy of a worn item**: 0.5 %, because nothing is lost.
 - **Yasuo and Yone** (`/campeoes/yasuo`, `/campeoes/yone`): doubled critical chance, excess as attack damage and critical Q are exact. Q (and Yone's W) cooldown between the published start and minimum is assumed linear in attack speed.
 - **Pace out of focus**: XP difference between team updates at most 5 minutes apart. Gold and kills stay unknown. Dropped when the game's own report covers the same time.

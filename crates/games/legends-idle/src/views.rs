@@ -84,7 +84,6 @@ pub struct DayTotal {
     pub champion_id: String,
     pub hours: f64,
     pub xp: f64,
-    pub levels: u32,
 }
 
 const DAY_MS: Millis = 86_400_000;
@@ -99,7 +98,6 @@ fn last_day(player: &Player, sessions: &[ActivitySession], now: Millis) -> Vec<D
                 champion_id: member.champion_id.clone(),
                 ..Default::default()
             };
-            let mut lowest = member.level;
             let mine = crate::pace::without_overlap(sessions)
                 .filter(|s| s.actor_id == member.champion_id && s.last_at > from);
             for s in mine {
@@ -108,13 +106,7 @@ fn last_day(player: &Player, sessions: &[ActivitySession], now: Millis) -> Vec<D
                 let share = inside / (s.last_at - s.started_at).max(1) as f64;
                 total.hours += s.hours() * share;
                 total.xp += s.metrics.get("xp").copied().unwrap_or(0.0) * share;
-                let level = s.context.get("level").and_then(|l| l.as_u64());
-                // The level is only known at the end of a hunt that crossed the limit.
-                if let Some(level) = level.filter(|_| s.started_at >= from) {
-                    lowest = lowest.min(level as u32);
-                }
             }
-            total.levels = member.level - lowest;
             (total.hours > 0.0).then_some(total)
         })
         .collect()

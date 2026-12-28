@@ -105,7 +105,8 @@ describe("app", () => {
     const user = start();
     expect(await screen.findByText("2 coisas valem a pena, da mais importante para a menos.")).toBeTruthy();
     expect(screen.getByText("Últimas 24 horas")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Yone" }));
+    expect(screen.getAllByRole("img", { name: "0 de 7 itens vão ficar" })).toHaveLength(2);
+    await user.click(screen.getAllByRole("button", { name: "Yone" })[0]!);
     expect(await screen.findByText("Vão ser trocados")).toBeTruthy();
     expect(screen.getByText(/um lendário toma o lugar dele/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Todos" }));

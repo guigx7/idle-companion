@@ -49,6 +49,34 @@ export function TeamCard({ c, data, onOpen }: { c: ChampionSummary; data: Overvi
   );
 }
 
+/** How close each champion is to a set that lasts, and what to look for next. */
+function TeamBuilds({ team, data, onOpen }: { team: ChampionSummary[]; data: Overview; onOpen: (id: string) => void }) {
+  return (
+    <Panel title="Builds do time" aside="Itens que vão ficar" className="p-0">
+      <ul>
+        {team.map((c) => {
+          const lasting = Object.values(c.outlooks).filter((o) => o?.lasts).length;
+          return (
+            <li key={c.id} className="border-t border-line first:border-0">
+              <button type="button" onClick={() => onOpen(c.id)} className="flex w-full items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-inset/60">
+                <Portrait id={c.id} size={36} />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{champion(data.names, c.id)}</span>
+                  <span className="block text-[13px] text-mute">{c.gearOutdated ? "Os itens mudaram: abra a mochila no jogo (tecla I)" : c.chase.length ? `Procure ${c.chase.map((t) => t.name).join(", ")}` : "Nada da build cai nas zonas abertas ainda"}</span>
+                </span>
+                <span className="flex shrink-0 gap-1" role="img" aria-label={`${lasting} de ${SLOTS} itens vão ficar`}>
+                  {Array.from({ length: SLOTS }, (_, i) => <span key={i} className={i < lasting ? "size-2.5 bg-good" : "size-2.5 bg-line-strong"} />)}
+                </span>
+                <span className="w-9 text-right font-medium">{lasting}/{SLOTS}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
 /** What the companion says: one sentence about the whole account. */
 function speak(items: TrackedRecommendation[] | undefined, idleFor: number, seen: string): { mood: Mood; text: string } {
   if (idleFor > LIVE_MS) return { mood: "asleep", text: `Última leitura ${seen}. Abra a aba do jogo para eu conferir como está.` };
@@ -59,6 +87,8 @@ function speak(items: TrackedRecommendation[] | undefined, idleFor: number, seen
   return { mood: "busy", text: open.length === 1 ? "Só uma coisa vale a pena agora." : `${open.length} coisas valem a pena, da mais importante para a menos.` };
 }
 
+/** Six items and the boots. */
+const SLOTS = 7;
 const coin = (src: string) => <Picture src={src} size={20} className="[image-rendering:auto]" />;
 
 export function Dashboard() {
@@ -107,6 +137,7 @@ export function Dashboard() {
                 <Loaded query={recommendations}>
                   {() => <RecommendationList highlight items={items} art={art} empty="Nenhuma melhoria encontrada com os dados atuais. A lista muda sozinha quando algo mudar no jogo." />}
                 </Loaded>
+                {data.knowledgeReady && team.some((c) => c.worn.length > 0) && <TeamBuilds team={team} data={data} onOpen={(id) => go("champions", id)} />}
               </div>
               <aside className="space-y-4">
                 {team.length === 0 && <Panel title="Time"><p className="text-soft">O time aparece quando há uma caçada na tela do jogo.</p></Panel>}
@@ -121,7 +152,7 @@ export function Dashboard() {
                         <li key={d.championId} className="flex items-center gap-3">
                           <Portrait id={d.championId} size={30} />
                           <span className="min-w-0 flex-1"><span className="block truncate font-medium">{champion(data.names, d.championId)}</span><span className="block text-[13px] text-mute">{duration(d.hours)} de caçada</span></span>
-                          <span className="text-right"><span className="block font-medium">{compact(d.xp)} XP</span>{d.levels > 0 && <span className="block text-[13px] text-good">+{d.levels} {d.levels === 1 ? "nível" : "níveis"}</span>}</span>
+                          <span className="font-medium">{compact(d.xp)} XP</span>
                         </li>
                       ))}
                     </ul>

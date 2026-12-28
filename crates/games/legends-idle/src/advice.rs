@@ -696,6 +696,18 @@ impl Advice<'_> {
                 resource_id: format!("essence:{letter}"),
                 amount,
             }));
+        rec.effects = steps
+            .iter()
+            .filter_map(|o| {
+                Some(Effect {
+                    metric: o.items[0].name.clone(),
+                    before: Some(0.0),
+                    after: Some(o.gain? * 100.0),
+                    unit: "%".into(),
+                    evidence: Evidence::Estimated,
+                })
+            })
+            .collect();
         let worst: f64 = steps.iter().filter_map(|o| o.worst_gold).sum();
         rec.risks = vec![format!(
             "No pior caso, gasta {} de ouro. Até +6 o item nunca perde nível.",
