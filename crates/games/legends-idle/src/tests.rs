@@ -1284,5 +1284,6 @@ fn an_attribute_sheet_follows_what_changed_since_it_was_read() {
     assert_eq!(ad(&ctx), 300.0);
     ctx.sections.extend(later.sections);
     // Ten attack damage, slightly less at level 30 because the item is from an old band.
-    assert!((290.0..290.5).contains(&ad(&ctx)));
+    let after = ad(&ctx);
+    assert!((290.0..290.5).contains(&after), "{after}");
 }

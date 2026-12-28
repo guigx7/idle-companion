@@ -592,10 +592,8 @@ pub fn normalize(raw: &RawSnapshot) -> Result<NormalizedSnapshot, GameError> {
     if b.sections.is_empty() {
         return Err(invalid("*", "nenhuma seção reconhecida"));
     }
-    if raw.source != DataSource::Live {
-        // Live messages are signed by the tracker, which also knows the previous lists.
-        sign_sheets(&BTreeMap::new(), &mut b.sections);
-    }
+    // Sheets without a list in the same message are signed later, by the tracker.
+    sign_sheets(&BTreeMap::new(), &mut b.sections);
     Ok(NormalizedSnapshot {
         game_id: raw.game_id.clone(),
         account_key: raw.account_key.clone(),
